@@ -9,7 +9,7 @@ function stable(g) {
     if (B.levels[g.level].live[i]) assert.ok(B.food(g.tiles[i]) || B.power(g.tiles[i]))
     else assert.equal(g.tiles[i], -1)
   }
-  assert.deepEqual(B.matches(g.tiles), [])
+  assert.deepEqual(B.matches(g.tiles, g.cover), [])
   assert.ok(B.turns(g).length)
   assert.ok(g.jam.every((i) => B.levels[g.level].live[i]))
 }
@@ -109,7 +109,7 @@ test("最后一步优先交单，失败不能偷走下一步，慢慢烤不限�
   g.got[0] = 6
   assert.equal(B.play(g, first).g.status, "won")
 })
-test("六关固定开局逐手复跑均能完成订单", () => {
+test("九关固定开局逐手复跑均能完成订单", () => {
   for (const [index, level] of B.levels.entries()) {
     let g = B.start(index)
     while (g.status === "playing") {
@@ -122,7 +122,7 @@ test("六关固定开局逐手复跑均能完成订单", () => {
   }
 })
 test("变化种子和配方的连续模拟，消除后棋盘始终完整且可操作", () => {
-  for (let level = 0; level < 6; level++) {
+  for (let level = 0; level < B.levels.length; level++) {
     for (let seed = 1; seed <= 20; seed++) {
       let g = B.start(level, false, B.recipes[seed % 3], seed)
       stable(g)

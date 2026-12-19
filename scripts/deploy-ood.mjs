@@ -218,6 +218,9 @@ export async function probe(candidate, info, get = localHttps) {
     const [path, marker] of [
       ["/game.js", "const Game ="],
       ["/engine.js", "const Bakery ="],
+      ["/save.js", "const BakerySave ="],
+      ["/advice.js", "const BakerTips ="],
+      ["/lessons.js", "const Lessons ="],
       ["/art.js", "const Art ="],
       ["/recipe.js", appId],
       ["/game.css", ".tray"],

@@ -15,7 +15,13 @@ const standalone = new URL("../dist/moon-match.html", import.meta.url).href
 const pos = (i) => '[data-pos="' + i + '"]'
 const shot = (p, name) => p.screenshot({ path: "test-results/" + name + ".png" })
 const state = (p) => p.evaluate(() => Game.state)
-const ready = (p) => p.waitForFunction(() => window.document.querySelector("#loading").hidden && !Game.busy)
+const stable = (p) => p.waitForFunction(() => window.document.querySelector("#loading").hidden && !Game.busy)
+async function ready(p) {
+  await stable(p)
+  await p.evaluate(() => {
+    while (document.querySelector('#sheet[open][data-kind="lesson"]')) document.querySelector("#content .action").click()
+  })
+}
 async function page(width, height, opts = {}) {
   const p = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce", ...opts })
   p.on("pageerror", (e) => errors.push(e.message))
@@ -56,13 +62,23 @@ async function extraTime() {
   const before = await state(p)
   assert.equal(before.status, "lost")
   await shot(p, "last-step")
+  await p.reload()
+  await ready(p)
+  assert.deepEqual(await state(p), before)
   await p.getByText("继续慢慢烤", { exact: true }).click()
   assert.deepEqual(await state(p), { ...before, slow: true, status: "playing" })
-  const { a, b } = await p.evaluate(() => Bakery.turns(Game.state)[0])
+  const { a, b } = await p.evaluate(() =>
+    Bakery.turns(Game.state).find((action) => Bakery.play(Game.state, action).g.status === "playing")
+  )
   await p.click(pos(a))
   await p.click(pos(b))
   await ready(p)
   assert.equal((await state(p)).used, 20)
+  const unhurried = await state(p)
+  await p.reload()
+  await ready(p)
+  await p.getByText("接着烤", { exact: true }).click()
+  assert.deepEqual(await state(p), unhurried)
   console.log("步数用尽后保留原盘继续，键盘通过")
   await p.close()
 }
@@ -84,9 +100,11 @@ async function walkthrough() {
   assert.equal((await state(p)).used, 0)
   await p.click("#fold")
   await p.click("#foldX")
+  await ready(p)
   assert.equal((await state(p)).fold, 0)
   await p.click("#pin")
   await p.click(pos(9))
+  await ready(p)
   assert.equal((await state(p)).pin, 0)
   assert.equal((await state(p)).used, 0)
   await p.click("#reset")
@@ -98,6 +116,12 @@ async function walkthrough() {
     await shot(p, "level-" + (idx + 1))
     while (g.status === "playing") {
       await p.click("#hint")
+      assert.ok(await p.locator(".cell.guide").count())
+      assert.equal(await p.locator(".cell.marked").count(), 0)
+      if (!idx && g.used === 1) await shot(p, "hint-area")
+      await p.click("#hint")
+      assert.equal(await p.locator(".direction").count(), 1)
+      if (!idx && g.used === 1) await shot(p, "hint-direction")
       const targets = await p.locator(".cell.marked").evaluateAll((nodes) => nodes.map((b) => b.dataset.pos))
       assert.equal(targets.length, 2)
       for (const i of targets) await p.click(pos(i))
@@ -124,6 +148,182 @@ async function walkthrough() {
   assert.equal(await p.getAttribute("#sound", "aria-label"), "开启音效")
   await p.close()
 }
+async function guidance() {
+  const p = await page(1366, 768)
+  await load(p)
+  const coach = p.locator("#coach")
+  const read = async (i) => {
+    await p.hover(pos(i))
+    await p.waitForSelector(pos(i) + '[aria-describedby="coach"]')
+    return coach.innerText()
+  }
+  assert.equal(await p.locator(".cell[title]").count(), 0)
+  const start = await state(p)
+  await p.click("#hint")
+  assert.match(await read(24), /草莓/)
+  assert.match(await coach.innerText(), /横排三消/)
+  await p.mouse.move(1, 1)
+  assert.equal(await coach.isVisible(), false)
+  assert.deepEqual(await state(p), start)
+  await p.click(pos(0))
+  assert.match(await read(1), /无效交换/)
+  await p.click(pos(0))
+  await p.click(pos(31))
+  assert.match(await read(24), /铺果酱/)
+  await p.click(pos(24))
+  await ready(p)
+  const jam = await state(p)
+  await p.click("#hint")
+  assert.match(await read(24), /复烤交点/)
+  assert.doesNotMatch(await coach.innerText(), /右边|向左/)
+  await p.click("#hint")
+  assert.match(await read(24), /右边的牛奶/)
+  await shot(p, "coach-rebake")
+  await p.keyboard.press("Escape")
+  assert.equal(await coach.isVisible(), false)
+  assert.equal(await p.locator(".marked").count(), 2)
+  await p.locator(pos(24)).press("ArrowRight")
+  await p.waitForSelector(pos(25) + '[aria-describedby="coach"]')
+  assert.match(await coach.innerText(), /向左滑/)
+  await p.click("#fold")
+  await p.hover("#foldX")
+  assert.match(await read(23), /对折搭档/)
+  await p.click("#cancelFold")
+  await p.click("#pin")
+  assert.match(await read(24), /夹心包 × 1/)
+  await p.click("#pin")
+  assert.deepEqual(await state(p), jam)
+  await p.click("#help")
+  assert.equal(await coach.isVisible(), false)
+  assert.equal(await p.locator(".rule .pattern").count(), 5)
+  await p.click("#close")
+  await p.keyboard.press("Tab")
+  for (const [width, height] of [[320, 480], [390, 844], [568, 320], [768, 1024], [1366, 768]]) {
+    await p.setViewportSize({ width, height })
+    const issues = await p.evaluate(() => {
+      document.activeElement.blur()
+      const card = document.querySelector("#coach"), list = []
+      for (const cell of document.querySelectorAll(".grid button")) {
+        cell.focus()
+        const r = card.getBoundingClientRect(), b = cell.getBoundingClientRect()
+        if (card.hidden || r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight ||
+          Array.from(card.children).some((n) => n.scrollWidth > n.clientWidth + 1) ||
+          (r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top)) list.push({ pos: cell.dataset.pos, hidden: card.hidden, card: r.toJSON(), tile: b.toJSON() })
+      }
+      return list
+    })
+    assert.deepEqual(issues, [], "小抄未遮挡目标格 " + width + "×" + height)
+  }
+  assert.deepEqual(await state(p), jam)
+  await p.close()
+  console.log("悬停、键盘、两段提示、相邻交换、工具与五种尺寸逐格定位通过")
+}
+async function trials() {
+  const p = await page(390, 844, { reducedMotion: "no-preference" })
+  await load(p)
+  const lesson = p.locator('#sheet[open][data-kind="lesson"]')
+  const save = () => p.evaluate(() => JSON.parse(localStorage.getItem("moon-match.v3")))
+  const discover = async () => {
+    await p.click(pos(17))
+    await p.click(pos(24))
+    await stable(p)
+  }
+  await discover()
+  assert.equal(await lesson.getAttribute("data-lesson"), "6")
+  const after = await state(p)
+  assert.deepEqual((await save()).seen, ["6"])
+  await p.getByText("再演一次", { exact: true }).click()
+  assert.equal(await p.locator(".demo .lit").count(), 4)
+  await p.waitForFunction(() => document.querySelectorAll(".demo .lit").length === 7)
+  await shot(p, "first-roller")
+  assert.deepEqual(await state(p), after)
+  await p.keyboard.press("Escape")
+  await p.emulateMedia({ reducedMotion: "reduce" })
+  await p.reload()
+  await ready(p)
+  await p.getByText("接着烤", { exact: true }).click()
+  assert.deepEqual(await state(p), after)
+  await select(p, 0)
+  await discover()
+  assert.equal(await lesson.count(), 0)
+  assert.deepEqual(await state(p), after)
+  await p.click("#help")
+  const toggle = p.locator(".guidebook input")
+  await toggle.uncheck()
+  await p.click('[data-example="9"]')
+  assert.equal(await p.getAttribute("#sheet", "data-kind"), "replay")
+  await p.getByText("看第二步", { exact: true }).click()
+  assert.equal(await p.locator(".demo .lit").count(), 4)
+  await p.click("#content .action")
+  assert.deepEqual(await state(p), after)
+  assert.deepEqual((await save()).seen, ["6"])
+  await p.click("#close")
+  await select(p, 0)
+  for (const [a, b] of [[31, 24], [25, 24]]) {
+    await p.click(pos(a))
+    await p.click(pos(b))
+    await stable(p)
+  }
+  assert.equal((await state(p)).got[10], 1)
+  assert.equal(await lesson.count(), 0)
+  await p.click("#help")
+  assert.equal(await toggle.isChecked(), false)
+  await toggle.check()
+  await p.click("#close")
+  await p.click("#levels")
+  await p.locator(".card").nth(6).click()
+  for (const idx of [6, 7, 8]) {
+    await stable(p)
+    assert.equal(await lesson.getAttribute("data-lesson"), ["sugar", "flour", "layers"][idx - 6])
+    await ready(p)
+    let g = await state(p)
+    assert.equal(g.level, idx)
+    const at = g.cover.findIndex(Boolean)
+    await p.click(pos(at), { force: true })
+    await p.waitForSelector("#coach")
+    assert.match(await p.innerText("#coach"), [/糖丝/, /面粉霜/, /双层覆盖/][idx - 6])
+    assert.ok(await p.locator(".cell.contact").count())
+    assert.equal(await p.locator(".cell.selected").count(), 0)
+    assert.deepEqual(await state(p), g)
+    while (g.status === "playing") {
+      const pair = await p.evaluate(() => {
+        const hint = document.querySelector("#hint")
+        hint.click()
+        hint.click()
+        const marked = [...document.querySelectorAll(".cell.marked")]
+        const indices = marked.map((el) => +el.dataset.pos)
+        marked.forEach((el) => el.click())
+        return indices
+      })
+      assert.equal(pair.length, 2)
+      assert.ok(pair.every((i) => !g.cover[i]))
+      await ready(p)
+      const next = await state(p)
+      assert.equal(next.used, g.used + 1)
+      const visible = await p.locator(".grid [data-cover]").evaluateAll((nodes) =>
+        nodes.map((node) => [+node.dataset.pos, +node.dataset.cover, node.querySelectorAll(".shell").length]))
+      assert.deepEqual(visible, next.cover.flatMap((d, i) => d ? [[i, d, d === 3 ? 2 : 1]] : []))
+      if (idx === 8 && !g.used) {
+        assert.equal(next.cover[11], 1)
+        await p.reload()
+        await ready(p)
+        await p.getByText("接着烤", { exact: true }).click()
+        assert.deepEqual(await state(p), next)
+        assert.equal(await p.getAttribute(pos(11), "data-cover"), "1")
+      }
+      g = next
+    }
+    assert.equal(g.status, "won")
+    assert.equal(await p.getAttribute("#sheet", "data-kind"), "result")
+    console.log("试烤交单", idx - 5, g.used)
+    if (idx < 8) await p.getByText("下一关", { exact: true }).click()
+  }
+  await p.getByText("查看关卡", { exact: true }).click()
+  assert.equal(await p.locator(".card").count(), 9)
+  assert.ok((await save()).stars.slice(6).every(Boolean))
+  await p.close()
+  console.log("首次与重播、教学开关、试烤通关和双层拆解后续玩通过")
+}
 async function mobile() {
   const p = await page(390, 844, { hasTouch: true, isMobile: true, reducedMotion: "no-preference" })
   await load(p)
@@ -138,11 +338,34 @@ async function mobile() {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
     await ready(p)
   }
+  const hold = async (i) => {
+    const r = await p.locator(pos(i)).boundingBox()
+    const point = { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] })
+    await p.waitForSelector(pos(i) + '[aria-describedby="coach"]')
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    await p.waitForSelector("#coach")
+  }
+  const unchanged = await state(p)
+  await hold(31)
+  assert.deepEqual(await state(p), unchanged)
+  assert.equal(await p.locator(".cell.selected").count(), 0)
+  await p.tap("#pin")
+  await hold(24)
+  await p.tap("#coach")
+  assert.equal(await p.locator("#coach").isVisible(), false)
+  assert.deepEqual(await state(p), unchanged)
+  await p.tap("#pin")
   await swipe(31, 24)
   await p.waitForFunction(() => Game.state.used === 1 && !Game.busy)
   await shot(p, "mobile-jam")
+  await p.tap("#hint")
+  await hold(24)
+  assert.match(await p.innerText("#coach"), /复烤交点/)
+  await shot(p, "coach-touch")
   await swipe(25, 24)
   await p.waitForFunction(() => Game.state.got[10] === 1 && !Game.busy)
+  await ready(p)
   await p.tap("#fold")
   await p.tap("#foldX")
   await ready(p)
@@ -159,6 +382,20 @@ async function mobile() {
   await p.reload()
   await ready(p)
   assert.equal((await state(p)).recipe.effect, "twins")
+  await select(p, 8)
+  const covered = await state(p)
+  await hold(9)
+  assert.match(await p.innerText("#coach"), /双层覆盖/)
+  await swipe(9, 10)
+  await swipe(10, 9)
+  assert.deepEqual(await state(p), covered)
+  await p.tap("#pin")
+  await p.tap(pos(9), { force: true })
+  assert.deepEqual(await state(p), covered)
+  await p.tap("#pin")
+  await swipe(19, 26)
+  assert.equal((await state(p)).cover[11], 1)
+  assert.equal(await p.locator(pos(11) + " .shell").count(), 1)
   await p.close()
 }
 async function responsive() {
@@ -225,6 +462,7 @@ async function responsive() {
     if ([320, 390, 844, 1024].includes(width)) await shot(p, "board-" + width + "x" + height)
   }
   await p.click("#hint")
+  await p.click("#hint")
   for (const i of await p.locator(".marked").evaluateAll((nodes) => nodes.map((n) => n.dataset.pos))) {
     await p.click(pos(i))
   }
@@ -232,10 +470,71 @@ async function responsive() {
   console.log("单文件离线版", sizes.length, "种视口")
   await p.close()
 }
+async function continuation() {
+  const p = await page(390, 844, { reducedMotion: "no-preference" })
+  await load(p, standalone)
+  await p.evaluate(() => {
+    const custom = { flavor: 0, effect: "twins", name: "星夜双子" }
+    const legacy = { level: 0, stars: [2, 0, 1, 0, 0, 0], sound: false, slow: false, custom, recipe: custom }
+    localStorage.setItem("moon-match.v1", JSON.stringify(legacy))
+  })
+  await p.reload()
+  await ready(p)
+  assert.equal((await state(p)).recipe.name, "星夜双子")
+  assert.equal(await p.getAttribute("#sound", "aria-label"), "开启音效")
+  const next = await p.evaluate(() => {
+    const one = Bakery.play(Game.state, { a: 31, b: 24 }).g
+    const two = Bakery.play(one, { a: 25, b: 24 }).g
+    document.querySelector('[data-pos="31"]').click()
+    document.querySelector('[data-pos="24"]').click()
+    return { one, two, busy: Game.busy }
+  })
+  assert.ok(next.busy)
+  await p.reload()
+  await ready(p)
+  assert.deepEqual(await state(p), next.one)
+  assert.equal(await p.locator(".sauce").count(), 3)
+  await shot(p, "resume")
+  await p.getByText("接着烤", { exact: true }).click()
+  await p.click("#hint")
+  assert.equal(await p.locator(".cell.guide").getAttribute("data-pos"), "24")
+  await shot(p, "mobile-guidance")
+  await p.click("#hint")
+  await p.click(pos(25))
+  await p.click(pos(24))
+  await p.waitForSelector(".sandwich")
+  await ready(p)
+  assert.deepEqual(await state(p), next.two)
+  assert.equal(next.two.got[10], 2)
+  await p.click("#fold")
+  await p.click("#foldX")
+  await ready(p)
+  await p.click("#pin")
+  await p.click(pos(24))
+  await ready(p)
+  const done = await state(p)
+  assert.equal(done.fold + done.pin, 0)
+  await p.reload()
+  await ready(p)
+  assert.deepEqual(await state(p), done)
+  await p.getByText("重新开炉", { exact: true }).click()
+  await p.getByRole("button", { name: "重新开始", exact: true }).last().click()
+  assert.equal((await state(p)).used, 0)
+  await p.click("#levels")
+  assert.equal(await p.locator(".gold").count(), 3)
+  await p.evaluate(() => localStorage.setItem("moon-match.v3", "unreadable"))
+  await p.reload()
+  await ready(p)
+  assert.match(await p.innerText("#saveWarning"), /保留原记录/)
+  await p.click("#sound")
+  assert.equal(await p.evaluate(() => localStorage.getItem("moon-match.v3")), "unreadable")
+  console.log("旧档、动画中刷新、续烤双份、工具、重开和损坏存档通过")
+  await p.close()
+}
 async function ai() {
   const p = await page(1200, 800)
   const site = "https://moon-match.zone.test"
-  let signed = false, bad = false
+  let signed = false, mode = "ok", user = "tester", finish
   const calls = []
   await p.route("**/*", async (route) => {
     const u = new URL(route.request().url())
@@ -259,9 +558,9 @@ async function ai() {
           session_token: "test-session",
           identity: {
             kind: "account",
-            user_id: "tester",
+            user_id: user,
             user_type: "user",
-            did: "did:example:tester",
+            did: "did:example:" + user,
             zone_host: "zone.test",
             restricted: false,
           },
@@ -272,7 +571,11 @@ async function ai() {
       const { params, sys } = route.request().postDataJSON()
       if (sys[1] !== "test-session") errors.push("missing session")
       calls.push(params)
-      const text = JSON.stringify({ name: "蓝莓拥抱", flavor: 3, effect: bad ? "bad" : "mirror" })
+      if (mode === "quota") {
+        return route.fulfill({ json: { sys: [sys[0]], error: "No credit", code: "quota_exhausted" } })
+      }
+      if (mode === "delayed") await new Promise((resolve) => { finish = resolve })
+      const text = JSON.stringify({ name: "蓝莓拥抱", flavor: 0, effect: mode === "bad" ? "bad" : "twins" })
       const result = {
         status: "succeeded",
         message: { role: "assistant", content: [{ type: "text", text }] },
@@ -292,12 +595,18 @@ async function ai() {
     await p.fill("textarea", "雨夜的两只蓝莓冻")
     await p.getByText("请 AI 设计", { exact: true }).click()
   }
-  await send()
-  await p.getByText("登录并重新打开本关", { exact: true }).click()
-  await p.waitForURL(site + "/index.html")
+  await p.click(pos(31))
+  await p.click(pos(24))
   await ready(p)
-  assert.equal(calls.length, 0)
+  const checkpoint = await state(p)
   await send()
+  await p.getByText("登录并带回这盘棋", { exact: true }).click()
+  await p.getByText("登录成功 · 欢迎回来").waitFor()
+  await p.getByText("接着烤", { exact: true }).click()
+  assert.deepEqual(await state(p), checkpoint)
+  assert.equal(await p.inputValue("textarea"), "雨夜的两只蓝莓冻")
+  assert.equal(calls.length, 0)
+  await p.getByText("请 AI 设计", { exact: true }).click()
   await p.getByText("收进配方册并使用", { exact: true }).waitFor()
   await shot(p, "recipe")
   await p.getByText("收进配方册并使用", { exact: true }).click()
@@ -305,17 +614,80 @@ async function ai() {
   assert.equal(calls.length, 1)
   assert.equal(calls[0].response_format.json_schema.name, "moon_recipe")
   assert.ok(JSON.stringify(calls[0].messages).includes("雨夜的两只蓝莓冻"))
-  bad = true
+  await p.click(pos(25))
+  await p.click(pos(24))
+  await ready(p)
+  const baked = await state(p)
+  assert.equal(baked.got[10], 2)
+  mode = "bad"
   await send()
   await p.getByText(/没收到可玩的配方/).waitFor()
   await p.click("#close")
   assert.equal((await state(p)).recipe.name, "蓝莓拥抱")
   assert.equal(calls.length, 2)
-  console.log("本机 WebSDK + 模拟登录/AICC", calls.length, "次点单")
+  mode = "quota"
+  await send()
+  await p.getByText(/AI 额度不足/).waitFor()
+  assert.equal(calls.length, 3)
+  assert.match(await p.innerText(".receipt"), /额度不可用 · 1 次请求/)
+  await p.click("#close")
+  mode = "delayed"
+  async function startWaiting() {
+    const pending = p.waitForRequest(site + "/kapi/aicc/")
+    await send()
+    await pending
+    assert.ok(await p.getByText("请 AI 设计", { exact: true }).isDisabled())
+  }
+  async function respondLate() {
+    const response = p.waitForResponse(site + "/kapi/aicc/")
+    finish()
+    await (await response).finished()
+  }
+  await startWaiting()
+  await p.evaluate(() => document.querySelector("#content .action").click())
+  await p.click("#close")
+  assert.equal(calls.length, 4)
+  await respondLate()
+  assert.deepEqual(await state(p), baked)
+  await p.evaluate(() => {
+    const timer = window.setTimeout
+    window.setTimeout = (f, ms, ...args) => timer(f, ms === 35000 ? 450 : ms, ...args)
+  })
+  await startWaiting()
+  await p.getByText(/等待超时。/).waitFor()
+  assert.equal(calls.length, 5)
+  await respondLate()
+  assert.equal(await p.getByText("收进配方册并使用").count(), 0)
+  await p.click("#close")
+  assert.deepEqual(await state(p), baked)
+  user = "other"
+  await p.reload()
+  await ready(p)
+  assert.equal((await state(p)).used, 0)
+  assert.equal((await state(p)).recipe, null)
+  await p.click("#sound")
+  user = "tester"
+  await p.reload()
+  await ready(p)
+  assert.deepEqual(await state(p), baked)
+  assert.equal(calls.length, 5)
+  assert.equal(await p.evaluate(() => sessionStorage.getItem("moon-match.return.v2")), null)
+  signed = false
+  await p.reload()
+  await ready(p)
+  assert.deepEqual(await state(p), checkpoint)
+  await p.getByText("接着烤", { exact: true }).click()
+  await send()
+  await p.getByText("登录并带回这盘棋", { exact: true }).click()
+  await p.getByText("用账号进度", { exact: true }).click()
+  await p.getByText("接着烤", { exact: true }).click()
+  assert.deepEqual(await state(p), baked)
+  assert.equal(calls.length, 5)
+  console.log("本机 WebSDK + 模拟登录、返回续玩、双账号、错误、无额度、取消、超时，AICC", calls.length, "次点单")
   await p.close()
 }
 try {
-  await Promise.all([walkthrough(), mobile(), responsive(), ai(), extraTime()])
+  await Promise.all([walkthrough(), mobile(), responsive(), ai(), extraTime(), continuation(), guidance(), trials()])
   assert.deepEqual(errors, [])
   console.log("浏览器验收通过")
 } catch (e) {

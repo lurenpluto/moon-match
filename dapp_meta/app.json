@@ -2,7 +2,7 @@
   "schema_version": 1,
   "did": "did:bns:moon-match.lurenpluto",
   "name": "moon-match",
-  "version": "0.1.0",
+  "version": "0.1.3",
   "owner": "did:bns:lurenpluto",
   "author": "did:bns:lurenpluto",
   "show_name": "月光消消乐",
@@ -12,8 +12,8 @@
   "presentation": {
     "title": { "zh-CN": "月光消消乐", "en": "Moon Bakery Match" },
     "summary": {
-      "zh-CN": "在月亮面包房交换食材、叠烤夹心，为雪夜来客完成六份订单。",
-      "en": "Match ingredients, layer fillings and bake for six visitors on a snowy night."
+      "zh-CN": "在月亮面包房交换食材、叠烤夹心，完成六份雪夜订单与三关糖霜挑战。",
+      "en": "Match ingredients, layer fillings and try six orders and three sugar-dusted challenges."
     },
     "description": {},
     "icons": {},

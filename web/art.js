@@ -29,11 +29,68 @@ const Art = (() => {
       photos[key] = img
     }))
   }
-  function sprite(id, size = 164) {
+  function coating(c, id, size, overlay) {
+    c.scale(size / 100, size / 100)
+    c.lineCap = "round"
+    c.lineJoin = "round"
+    const bead = (x, y, r, fill) => {
+      c.fillStyle = fill
+      c.beginPath()
+      c.arc(x, y, r, 0, Math.PI * 2)
+      c.fill()
+    }
+    if (id === 19) {
+      const silk = new Path2D("M10 17 Q45 53 89 82 M12 84 Q44 48 88 14 M7 36 Q35 63 88 68 M60 43 C52 7 95 22 68 43 M66 47 C91 41 95 72 65 52")
+      for (const [color, width, dy] of [["#743012", 9, 2], ["#c86317", 8, 0], ["#ffb020", 6, 0], ["#fff4a0", 2, -1.5]]) {
+        c.save()
+        c.translate(0, dy)
+        c.strokeStyle = color
+        c.lineWidth = width
+        c.stroke(silk)
+        c.restore()
+      }
+      bead(61, 47, 12, "#933f19")
+      bead(61, 45, 10, "#ff941c")
+      bead(58, 41, 5, "#fff5ad")
+    } else {
+      const snow = new Path2D("M7 64 Q0 51 8 40 Q0 19 22 18 Q28 -1 49 9 Q65 -1 78 15 Q98 13 92 38 Q102 50 92 63 Q99 83 79 85 Q70 101 51 91 Q34 102 21 88 Q0 86 7 64Z")
+      c.fillStyle = "#e5f7ff73"
+      c.fill(snow)
+      for (const [color, width] of [["#5185b4", 9], ["#badcf3", 7], ["#fffff8", 4]]) {
+        c.strokeStyle = color
+        c.lineWidth = width
+        c.stroke(snow)
+      }
+      for (const [x, y, r] of [[14, 32, 10], [28, 25, 12], [38, 20, 10], [52, 15, 9], [70, 20, 10], [83, 27, 8],
+        [19, 77, 10], [31, 82, 10], [46, 86, 8], [60, 81, 11], [77, 80, 9], [86, 71, 7]]) {
+        bead(x, y + 3, r, "#bbddef")
+        bead(x, y, r, "#fffff7")
+      }
+      for (let i = 0; i < 24; i++) bead(10 + 80 * ((i * 31 % 47) / 47), 20 + i * 43 % 58, 1.8, "#fffffd")
+    }
+    if (id === 20 && !overlay) {
+      bead(50, 50, 31, "#f7ffff")
+      c.translate(50, 50)
+      c.strokeStyle = "#4c92c4"
+      c.lineWidth = 6
+      const arm = new Path2D("M0 0 V-28 M-8 -21 L0 -14 L8 -21")
+      for (let i = 0; i < 6; i++) {
+        c.stroke(arm)
+        c.rotate(Math.PI / 3)
+      }
+      bead(0, 0, 5, "#b6ebf5")
+    }
+  }
+  function sprite(id, size = 164, overlay = false) {
     const canvas = document.createElement("canvas")
     canvas.width = size
     canvas.height = size
     const c = canvas.getContext("2d")
+    if (id === 19 || id === 20) {
+      coating(c, id, size, overlay)
+      canvas.setAttribute("aria-hidden", "true")
+      return canvas
+    }
     const friend = (id >= 12 && id < 18) || id === 9
     const index = id === 9 ? 3 : id - 12
     const icon = id === 11 ? 6 : id === 18 ? 9 : id
