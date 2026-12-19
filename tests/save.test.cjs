@@ -94,7 +94,7 @@ test("0.1.2 存档按原身份接续，星级、订单和下一手保留，教�
   const start = Save.open("alice", storage)
   assert.equal(start.warning, "")
   assert.deepEqual(start.data, {
-    ...profile, version: 4, stars: [...profile.stars, ...Array(B.levels.length - 6).fill(0)], seen: [], lessons: true,
+    ...profile, version: 5, stars: [...profile.stars, ...Array(B.levels.length - 6).fill(0)], seen: [], lessons: true,
   })
   assert.equal(start.write({ ...start.data, seen: ["6"], lessons: false }), "")
   const loaded = Save.open("alice", storage).data
@@ -131,22 +131,22 @@ test("坏档、未知版本与不稳定的棋盘只提示不覆盖", () => {
   const base = Save.open(null, storage).data
   const raw = (extra) => JSON.stringify({ ...base, game: { ...base.game, ...extra } })
   for (const bad of [
-    "{", "null", JSON.stringify({ ...base, version: 5 }), raw({ tiles: Array(49).fill(0) }),
+    "{", "null", JSON.stringify({ ...base, version: 6 }), raw({ tiles: Array(49).fill(0) }),
     raw({ tiles: B.start(2).tiles }), raw({ level: 8 }), raw({ seed: -7 }), raw({ used: 12 }),
     raw({ got: [3] }), raw({ status: "won" }), raw({ jam: [7, 7, 7], flavors: [1] }),
     raw({ pin: 5 }), raw({ recipe: { ...B.recipes[1], effect: "free" } }),
   ]) {
-    storage.setItem("moon-match.v4", bad)
+    storage.setItem("moon-match.v5", bad)
     const s = Save.open(null, storage)
     assert.ok(s.warning)
     assert.ok(s.write(base))
-    assert.equal(storage.getItem("moon-match.v4"), bad)
+    assert.equal(storage.getItem("moon-match.v5"), bad)
   }
   const old = memory()
   old.setItem("moon-match.v1", "{")
   assert.ok(Save.open(null, old).write(base))
   assert.equal(old.getItem("moon-match.v1"), "{")
-  assert.equal(old.getItem("moon-match.v4"), null)
+  assert.equal(old.getItem("moon-match.v5"), null)
 })
 
 test("存储不可用、写满和多标签页冲突都保留上次存档", () => {

@@ -10,7 +10,7 @@ const Bakery = (() => {
   const effectsByPrize = { 25: 8, 26: 7, 27: 6, 28: 11 }
   const kind = (id) => effectsByPrize[id] ?? id
   const power = (x) => Number.isInteger(x) && [6, 7, 8, 9, 11].includes(kind(x))
-  const ROPE = 4, ICE = 5, TIN = 6, DOUGH = 7
+  const ROPE = 4, ICE = 5, TIN = 6, DOUGH = 7, MOON = 29
   const coating = (layer) => layer <= 3 ? layer === 1 ? 19 : 20 : 17 + layer
   const names = [
     "草莓",
@@ -28,7 +28,7 @@ const Bakery = (() => {
   ]
   names[19] = "糖丝"
   names[20] = "面粉霜"
-  names.push("烘焙麻绳", "糖霜薄冰", "曲奇盒", "生面团", "月光糖晶球", "爆米花炸弹", "横披萨滚刀", "竖披萨滚刀")
+  names.push("烘焙麻绳", "糖霜薄冰", "曲奇盒", "生面团", "月光糖晶球", "爆米花炸弹", "横披萨滚刀", "竖披萨滚刀", "月印")
   const levels = [
     {
       name: "初雪开炉",
@@ -177,8 +177,49 @@ const Bakery = (() => {
       line: "只剩中央一小片，借道具开出一条路！",
       end: "冰窖深处，双胞胎找到了一整桶月光牛奶。明早见！",
     },
+    {
+      name: "同一个月亮", guest: 5, shape: "爱心",
+      mask: [".##.##.", "#######", "#######", "#######", ".#####.", "..###..", "...#..."],
+      steps: 21, hue: 1, goals: { 3: 12, 10: 2 }, seed: 32, moons: [23, 25], opening: [26, 25],
+      line: "想要两只盖着同一个月亮的面包！",
+      end: "双胞胎把面包并排放好，两个小月牙刚好拼成一个笑脸。",
+    },
+    {
+      name: "两扇晨窗", guest: 2, shape: "花窗", widths: [3, 5, 7, 7, 7, 5, 3],
+      steps: 22, hue: 0, goals: { 1: 12, 10: 2 }, seed: 1, moons: [15, 19],
+      line: "隔得远也没关系，月印可以分开烤。",
+      end: "小鸭推开两扇花窗。一边是月亮，一边是刚刚醒来的太阳。",
+    },
+    {
+      name: "两只小耳朵", guest: 0, shape: "兔耳",
+      mask: [".##.##.", ".##.##.", ".##.##.", "#######", "#######", ".#####.", "..###.."],
+      steps: 23, hue: 2, goals: { 0: 12, 10: 2 }, seed: 6, moons: [15, 19],
+      line: "请把月亮烤在我的两只耳朵上！",
+      end: "草莓兔动了动耳朵。藏在炉子后面的小老鼠也跟着动了动。",
+    },
+    {
+      name: "系个蝴蝶结", guest: 3, shape: "蝴蝶结",
+      mask: ["##...##", "###.###", "#######", ".#####.", "#######", "###.###", "##...##"],
+      steps: 24, hue: 3, goals: { 2: 12, 10: 3 }, seed: 18, moons: [9, 11],
+      line: "要是能折到果酱，就能省下一步哦。",
+      end: "滑轮鼠把丝带对折，给两个小篮子各系了一枚金色蝴蝶结。",
+    },
+    {
+      name: "一人一杯", guest: 4, shape: "双杯",
+      mask: ["###.###", "###.###", "###.###", ".##.##.", "#######", ".#####.", "..###.."],
+      steps: 26, hue: 0, goals: { 5: 10, 10: 3 }, seed: 8, moons: [15, 19, 30, 32],
+      line: "两杯热牛奶，杯身杯碟都要盖月印。",
+      end: "小熊端起托盘，四枚小月亮在牛奶的热气里忽隐忽现。",
+    },
+    {
+      name: "一人一半", guest: 5, shape: "朝阳", widths: [3, 5, 7, 7, 7, 5, 3],
+      steps: 27, hue: 3, goals: { 0: 14, 3: 14 }, seed: 42, moons: [9, 11, 29, 33],
+      line: "草莓和蓝莓各一半，月光也要平分！",
+      end: "双胞胎把最后一只面包掰成两半，一半给你，一半留给今晚第一个推门的客人。",
+    },
   ]
   for (const level of levels) {
+    if (level.moons) level.goals[MOON] = level.moons.length
     level.midnight = !!(level.rope || level.ice || level.tin || level.dough)
     if (level.midnight) {
       level.cover = Array(49).fill(0)
@@ -193,9 +234,13 @@ const Bakery = (() => {
       if (level.sugar) level.goals[19] = level.sugar.length
       if (level.flour) level.goals[20] = level.flour.length
     }
+    level.counters = level.moons ? MOON + 1 : level.midnight ? 25 : level.cover ? 21 : 12
     level.live = cells.map((i) =>
       level.mask ? level.mask[row(i)][col(i)] === "#" : Math.abs(col(i) - 3) * 2 < level.widths[row(i)]
     )
+  }
+  function pending(g, jam = g.jam) {
+    return levels[g.level].moons?.filter((i) => !g.lit.includes(i) && jam.includes(i)) ?? []
   }
   function remaining(lv, id, got, cover) {
     return +id === 24 ? cover.filter((d) => d === DOUGH).length : Math.max(0, lv.goals[id] - got[id])
@@ -281,6 +326,10 @@ const Bakery = (() => {
         for (const i of ids) if (order[t[i]] > g.got[t[i]]) value += 1.3
         if (ids.some((i) => g.jam.includes(i))) value += order[10] > g.got[10] ? 14 : 5
         if (ids.length >= 4) value += 4
+        if (g.lit) {
+          if (ids.some((i) => g.jam.includes(i))) value += pending(g).length * 80
+          value += pending(g, ids).length * 30
+        }
         if (g.cover) value += 10 * cells.filter((j) => g.cover[j] && ids.some((i) => adjacent(i, j))).length
         choices.push({ a, b, value })
       }
@@ -311,13 +360,14 @@ const Bakery = (() => {
       steps: levels[level].steps,
       used: 0,
       score: 0,
-      got: Array(levels[level].midnight ? 25 : levels[level].cover ? 21 : 12).fill(0),
+      got: Array(levels[level].counters).fill(0),
       jam: [],
       flavors: [],
       pin: 1,
       fold: 1,
       status: "playing",
     }
+    if (levels[level].moons) g.lit = []
     if (levels[level].cover) g.cover = levels[level].cover.slice()
     if (level === 0 && seed === levels[0].seed) {
       g.tiles = "1354253204043445141131201055502012134014125013134".split("").map(Number)
@@ -468,11 +518,16 @@ const Bakery = (() => {
       }
       const before = t.slice(), visited = new Set(), beams = []
       blast(g, hit, first && !tool ? a : -1, first && !tool ? b : -1, visited, beams)
-      let bun = -1, count = 0, bonus = false
+      let bun = -1, count = 0, bonus = false, stamps = []
       if (first) {
         const old = g.jam, recipe = g.recipe
         bun = old.find((i) => hit.has(i)) ?? -1
         if (bun >= 0) {
+          if (lv.moons) {
+            stamps = pending(g)
+            g.lit.push(...stamps)
+            g.got[MOON] = g.lit.length
+          }
           old.forEach((i) => hit.add(i))
           bonus = recipe && g.flavors.includes(recipe.flavor)
           count = bonus && recipe.effect === "twins" ? 2 : 1
@@ -505,6 +560,7 @@ const Bakery = (() => {
       frames.push({
         cracks,
         beams,
+        stamps,
         cover: g.cover?.slice(),
         before,
         hit: [...hit],
@@ -535,6 +591,12 @@ const Bakery = (() => {
   function hint(g) {
     if (g.status !== "playing") return null
     const options = turns(g)
+    const opening = levels[g.level].opening
+    if (opening && !g.used && g.pin && g.fold) {
+      const [a, b] = opening
+      const intro = options.find((m) => m.a === b && m.b === a)
+      if (intro) Object.assign(intro, { a, b })
+    }
     if (g.level === 0 && g.pin && g.fold) {
       const first = g.used === 0 ? { a: 31, b: 24 } : { a: 25, b: 24 }
       if (g.used === 0 || g.used === 1 && g.jam.includes(24)) options.unshift(first)
@@ -542,8 +604,20 @@ const Bakery = (() => {
     let fallback, priority = -1
     const clearing = g.cover?.some(Boolean)
     for (const { a, b, value } of options) {
-      const frame = play(g, { a, b })?.frames[0]
-      if (!frame) continue
+      const result = play(g, { a, b })
+      if (!result) continue
+      const frame = result.frames[0]
+      if (g.lit) {
+        const ready = pending(result.g)
+        const score = frame.stamps.length * 200 + ready.length * 60 + value + (frame.count ? 6 : 0)
+        if (score > priority) {
+          priority = score
+          const target = ready.filter((i) => frame.hit.includes(i))
+          const area = target.length && !frame.stamps.length ? target : frame.bun >= 0 ? [frame.bun] : frame.hit.slice(0, 6)
+          fallback = { a, b, area, rebake: frame.count > 0, stamps: frame.stamps, ready }
+        }
+        continue
+      }
       if (clearing) {
         const score = frame.cracks.length * 50 + (frame.count && g.got[10] < levels[g.level].goals[10] ? 18 : 0) + value
         if (score > priority) {
@@ -571,7 +645,7 @@ const Bakery = (() => {
     col,
     row,
     names,
-    ROPE, ICE, TIN, DOUGH, coating, remaining, complete, kind, prizes,
+    ROPE, ICE, TIN, DOUGH, MOON, pending, coating, remaining, complete, kind, prizes,
     food,
     power,
     levels,

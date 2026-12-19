@@ -20,6 +20,7 @@ const Lessons = ((B) => {
     ice: ["糖霜薄冰", [22], "从边缘一块块敲碎薄冰。相邻消除和设备直击都能破冰，解冻后才能收集食材。"],
     tin: ["曲奇盒", [23], "在盒子任一边消除或用设备敲它，每轮记一次。第三次就能打开，连消也算！"],
     dough: ["生面团", [24], "碰到任意一团就能阻止发酵。整手没碰到，面团会多粘一格，最多八格。免费工具不会催发。"],
+    moon: ["点亮月印", [29], "先在紫色月牙上铺果酱，下一手消到这层酱的任意一格，整层酱下的月印都会点亮。左右折叠也能复烤！"],
     sugar: ["糖丝小径", [19], "金色糖丝固定住食材。在它的上下左右消除一次，震断糖丝。再消食材才能收集。"],
     flour: ["面粉初雪", [20], "白色面粉霜会冻住食材。紧挨它消除，或用设备扫过，就能抖掉面粉霜。斜角不算。"],
     layers: ["千层糖霜", [20, 19], "白霜盖着金线，一轮只能震掉一层。先抖掉面粉霜，再震断糖丝，连消也能帮忙！"],
@@ -39,6 +40,7 @@ const Lessons = ((B) => {
     return [...found]
   }
   function intro(lv) {
+    if (lv.moons) return "moon"
     if (lv.midnight) return lv.rope ? "rope" : lv.ice ? "ice" : lv.tin ? "tin" : "dough"
     return lv.sugar && lv.flour ? "layers" : lv.sugar ? "sugar" : lv.flour ? "flour" : null
   }
@@ -51,11 +53,15 @@ const Lessons = ((B) => {
     let game = B.start(0, false, null, seed)
     function step(move) {
       const { g, frames } = B.play(game, move)
-      clips.push({ game, move, frame: frames[0] })
+      clips.push({ game, move, frame: frames[0], after: g })
       game = g
     }
     const [x, y] = book[key][1]
-    if (openings[key]) {
+    if (key === "moon") {
+      game = B.start(B.levels.findIndex((lv) => lv.moons))
+      step({ a: 26, b: 25 })
+      step({ a: 22, b: 23 })
+    } else if (openings[key]) {
       step({ a, b: 24 })
       if (key === "10") step({ a: 25, b: 24 })
       else {

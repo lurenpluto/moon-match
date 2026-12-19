@@ -410,6 +410,7 @@ test("验收当前消消乐首页、脚本、SDK、样式和五张图片，拒�
     "/icon.png",
     "/art/logo.png",
     "/art/night.png",
+    "/art/dawn.png",
     "/art/pantry.png",
     "/art/friends.png",
     "/art/midnight.png",

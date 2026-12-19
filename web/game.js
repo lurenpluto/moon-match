@@ -9,7 +9,19 @@ const Game = (() => {
   let owner, store, best, custom, sound, audio, lastOrder, lessons, seen, queue = []
   const pieces = []
   const level = () => B.levels[g.level]
-  const orderName = (i) => B.levels[i].midnight ? "特训 " + (i - 8) : B.levels[i].cover ? "试烤 " + (i - 5) : "第 " + (i + 1) + " 关"
+  const chapters = [
+    { first: 0, count: 6, name: "雪夜来客", icon: 12 },
+    { first: 14, count: 6, name: "双子早餐会", icon: 17 },
+    { first: 6, count: 3, name: "糖霜挑战", icon: 20 },
+    { first: 9, count: 5, name: "深夜特训", icon: 25 },
+  ]
+  const chapterOf = (i) => chapters.find((c) => i >= c.first && i < c.first + c.count)
+  const orderNumber = (i) => i - chapterOf(i).first + 1 + (B.levels[i].moons ? 6 : 0)
+  const orderName = (i) => {
+    const n = orderNumber(i), lv = B.levels[i]
+    if (lv.cover) return (lv.midnight ? "特训 " : "试烤 ") + n
+    return "第 " + n + " 关"
+  }
   const finished = () => g.status !== "playing"
   function warn(text) {
     const banner = $("#saveWarning")
@@ -17,7 +29,7 @@ const Game = (() => {
     banner.hidden = !text
   }
   function save() {
-    warn(store.write({ version: 4, stars: best, sound, custom, game: g, lessons, seen: [...seen] }))
+    warn(store.write({ version: 5, stars: best, sound, custom, game: g, lessons, seen: [...seen] }))
   }
   function note(freq, time = .13, delay = 0, type = "sine", end = freq * 1.035, volume = .085) {
     if (!sound || !window.AudioContext) return
@@ -77,6 +89,8 @@ const Game = (() => {
       ? "选一个折法，同样的食材会一起消除"
       : !g.used && g.level === 0 && g.pin && g.fold
       ? "三消铺果酱 · " + (matchMedia("(hover:hover)").matches ? "悬停" : "长按") + "棋子看建议"
+      : level().moons
+      ? stampHint()
       : level().tin && g.got[23] < level().knocks
       ? "沿盒边消除 · 还差 " + (level().knocks - g.got[23]) + " 次开盖"
       : level().dough && g.cover.some(Boolean)
@@ -97,6 +111,7 @@ const Game = (() => {
       const left = B.remaining(level(), k, got, cover)
       if (box.lastChild.textContent !== (left ? String(left) : "✓")) lift(box)
       box.lastChild.textContent = left || "✓"
+      if (+k === B.MOON && !left && !box.classList.contains("done")) box.firstChild.replaceWith(Art.moon())
       box.classList.toggle("done", !left)
       box.setAttribute("aria-label", B.names[k] + "还需" + left)
       box.title = +k === 24 ? "剩余面团 " + left : B.names[k] + " " + Math.min(got[k], goal) + " / " + goal
@@ -208,6 +223,61 @@ const Game = (() => {
       tween(layer, [{ scale: ".48", opacity: .5 }, { scale: "1.05" }, { scale: ".99" }], 260)
     }
   }
+  async function pairGlow(i, j) {
+    if (reduced.matches) return
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")
+    const path = document.createElementNS(svg.namespaceURI, "path")
+    const x = B.col(i) * 100 + 20, end = B.col(j) * 100 + 20, y = B.row(i) * 100 + 80
+    svg.setAttribute("viewBox", "0 0 700 700")
+    svg.classList.add("moon-link")
+    path.setAttribute("d", "M" + x + " " + y + " Q" + ((x + end) / 2) + " " + (y - 125) + " " + end + " " + y)
+    path.setAttribute("pathLength", "1")
+    svg.append(path)
+    $("#effects").append(svg)
+    lift($(".mascot"))
+    await tween(path, [
+      { strokeDashoffset: 1, opacity: .45 },
+      { strokeDashoffset: 0, opacity: 1, offset: .52 },
+      { strokeDashoffset: 0, opacity: 0 },
+    ], 720)
+    svg.remove()
+  }
+  function stamps(tray, game, fresh = []) {
+    const moons = B.levels[game.level].moons
+    if (!moons) return
+    tray.querySelectorAll(".stamp").forEach((item) => item.remove())
+    for (const i of moons) {
+      const lit = game.lit.includes(i), ready = !lit && game.jam.includes(i)
+      const state = lit ? "lit" : ready ? "ready" : "waiting"
+      const seal = place(el("span", "stamp"), i)
+      seal.dataset.moon = i
+      seal.dataset.state = state
+      seal.setAttribute("aria-hidden", "true")
+      seal.append(Art.moon(state))
+      tray.append(seal)
+      if (tray === grid) {
+        const label = pieces[i].getAttribute("aria-description") || ""
+        const desc = lit ? "月印已点亮" : ready ? "复烤这层果酱即可点亮月印" : "待铺果酱的月印"
+        pieces[i].setAttribute("aria-description", label ? label + "，" + desc : desc)
+      }
+      if (tray === grid && B.col(i) < 3 && lit) {
+        const j = B.reflect(i, "x")
+        if (game.lit.includes(j) && (fresh.includes(i) || fresh.includes(j))) pairGlow(i, j)
+      }
+      if (fresh.includes(i)) {
+        tween(seal.firstChild, [{ scale: .8 }, { scale: 1.85, rotate: "17deg", offset: .46 }, { scale: 1 }], 470)
+        if (tray === grid) spark(i)
+      }
+    }
+  }
+  function stampHint() {
+    const unlit = level().moons.length - g.lit.length
+    if (!unlit) return g.jam.length ? "月印齐啦 · 下一手可以试试复烤" : "月印齐啦 · 继续完成订单"
+    const ready = B.pending(g).length
+    if (!ready) return g.jam.length ? "把新酱铺到紫色月牙上" : "先在紫色月牙上消除，铺一层果酱"
+    const option = BakerTips.stampTool(g)
+    return option?.tool === "fold" ? option.label + "能亮 " + ready + " 枚 · 不扣步" : "复烤这层果酱，能亮 " + ready + " 枚月印"
+  }
   function bar() {
     $("#pin i").textContent = g.pin
     $("#fold i").textContent = g.fold
@@ -222,6 +292,7 @@ const Game = (() => {
     $("#cook").title = g.recipe ? B.describe(g.recipe) : "自选配方"
   }
   function draw() {
+    Art.morning(!!level().moons)
     Art.frame($("#frame"), level())
     grid.replaceChildren()
     pieces.length = 0
@@ -238,10 +309,11 @@ const Game = (() => {
     drawTiles(g.tiles)
     drawCover(g.cover, g.got)
     sauce(g.jam)
+    stamps(grid, g)
     $(".mascot").replaceChildren(icon(12 + level().guest, 320))
     $("#levelName").replaceChildren(
       el("span", "ordinal", g.cover ? "" : "第 "),
-      g.cover ? orderName(g.level) : String(g.level + 1),
+      g.cover ? orderName(g.level) : String(orderNumber(g.level)),
       el("span", "ordinal", g.cover ? "" : " 关"),
       " · " + level().name,
     )
@@ -250,7 +322,7 @@ const Game = (() => {
     for (const k of Object.keys(level().goals)) {
       const box = el("div", "goal")
       box.id = "goal" + k
-      box.append(icon(+k), el("b"))
+      box.append(+k === B.MOON ? Art.moon("waiting") : icon(+k), el("b"))
       $("#goals").append(box)
     }
     drawGoals(g.got, g.score)
@@ -359,6 +431,7 @@ const Game = (() => {
     dismiss()
     clearTimeout(hintTimer)
     $("#hint").classList.remove("waiting")
+    $(".dock .guide")?.classList.remove("guide")
     for (const b of grid.querySelectorAll(".marked,.selected,.aim,.guide")) {
       b.classList.remove("marked", "selected", "aim", "guide")
     }
@@ -373,8 +446,17 @@ const Game = (() => {
     if (!hint) {
       hint = B.hint(g)
       if (!hint) return
+      const option = !hint.stamps?.length && BakerTips.stampTool(g)
+      if (option) {
+        hint.guideTool = option
+        for (const i of option.area) pieces[i].classList.add("guide")
+        $("#" + option.tool).classList.add("guide")
+        return tip(option.label + "可亮印 · 再点提示看交换")
+      }
       for (const i of hint.area) pieces[i].classList.add("guide")
-      tip(hint.cracks && level().tin ? "从亮处消除，能敲一次盒盖" :
+      tip(hint.stamps?.length ? "复烤亮起的交点 · 点亮 " + hint.stamps.length + " 枚月印" :
+        hint.ready?.length ? "在亮处铺酱 · 能盖住 " + hint.ready.length + " 枚月印" :
+        hint.cracks && level().tin ? "从亮处消除，能敲一次盒盖" :
         hint.cracks ? "从亮处消除，能震开 " + hint.cracks + " 格覆盖" :
         hint.rebake ? "消到亮起的果酱格，再点提示看走法" :
         g.jam.length ? "试试在这里重新铺酱，再点提示看走法" : "看看亮起的区域，再点提示看走法")
@@ -395,7 +477,8 @@ const Game = (() => {
     grid.append(arrow)
     const way = BakerTips.direction(a, b)
     tip("第" + (B.row(a) + 1) + "行第" + (B.col(a) + 1) + "列的" + B.names[g.tiles[a]] +
-      "向" + way + "滑" + (hint.cracks ? level().tin ? "，敲盒盖" : "，震开覆盖" : hint.rebake ? "，复烤！" : ""))
+      "向" + way + "滑" + (hint.stamps?.length ? "，亮 " + hint.stamps.length + " 枚月印" :
+        hint.ready?.length ? "，给月印铺酱" : hint.cracks ? level().tin ? "，敲盒盖" : "，震开覆盖" : hint.rebake ? "，复烤！" : ""))
   }
   function later() {
     clearTimeout(hintTimer)
@@ -624,7 +707,14 @@ const Game = (() => {
         )
       }
       await Promise.all(batch)
-      if (!index) sauce(result.g.jam)
+      if (!index) {
+        sauce(result.g.jam)
+        stamps(grid, result.g, f.stamps)
+        if (f.stamps.length) {
+          note(1319, .36, .12)
+          note(1760, .45, .23)
+        }
+      }
       drawGoals(f.got, f.score, f.cover)
       drawTiles(f.after)
       if (f.cracks.length) drawCover(f.cover, f.got)
@@ -661,6 +751,8 @@ const Game = (() => {
       }
     }
     await delivery
+    const count = result.frames[0].stamps.length
+    if (count) tip(count === 2 ? "一炉双印！两枚月亮都亮啦" : "点亮了 " + count + " 枚月印！")
   }
   function locked() {
     return busy || sheet.open || finished()
@@ -798,7 +890,8 @@ const Game = (() => {
     clearMark()
     tool = "pin"
     bar()
-    tip()
+    const [i] = B.pending(g)
+    tip(i == null ? "" : "点第 " + (B.row(i) + 1) + " 行的果酱，复烤亮印")
   }
   $("#fold").onclick = () => {
     if (locked()) return
@@ -806,16 +899,17 @@ const Game = (() => {
     tool = "fold"
     for (const axis of ["x", "y"]) {
       const b = $("#fold" + axis.toUpperCase()), pairs = B.fold(g, axis).length / 2
-      b.textContent = (axis === "x" ? "左右" : "上下") + " · " + pairs + " 对"
+      const light = g.lit && pairs && B.play(g, { tool: axis }).frames[0].stamps.length
+      b.textContent = (axis === "x" ? "左右" : "上下") + (light ? " · 亮" + light + "印" : " · " + pairs + " 对")
       b.disabled = !pairs
-      b.onmouseenter = b.onfocus = () => {
-        if (pairs) aim(axis)
+      b.onmousemove = b.onfocus = () => {
+        if (pairs && foldAxis !== axis) aim(axis)
       }
       b.onclick = () => play({ tool: axis })
     }
     bar()
     tip()
-    aim(B.fold(g, "x").length ? "x" : "y")
+    aim(BakerTips.stampTool(g)?.axis ?? (B.fold(g, "x").length ? "x" : "y"))
     if (!B.fold(g, "x").length && !B.fold(g, "y").length) tip("还没有对称的食材，稍后再试")
   }
   $("#cancelFold").onclick = cancel
@@ -837,7 +931,7 @@ const Game = (() => {
     if (!sheet.open) sheet.showModal()
     sheet.scrollTop = 0
   }
-  function scene({ game, move, frame }) {
+  function scene({ game, move, frame, after }) {
     const tray = el("div", "demo")
     const { a, b } = move
     const mouse = b == null && game.tiles[a] === 9
@@ -873,6 +967,12 @@ const Game = (() => {
       img.animate([{ scale: 1 }, { scale: 1.22, offset: .44 }, { scale: .48, opacity: .45 }],
         { delay, duration: 340, fill: "forwards", easing: "ease-out" })
       cell.style.setProperty("--pop", delay + "ms")
+    }
+    if (lv.moons) {
+      stamps(tray, reduced.matches ? after : game)
+      if (!reduced.matches) setTimeout(() => {
+        if (tray.isConnected && sheet.open) stamps(tray, after, frame.stamps)
+      }, 1220)
     }
     if (!reduced.matches && frame.hit.some((i) => B.prizes.includes(frame.before[i]))) {
       setTimeout(() => {
@@ -1001,7 +1101,8 @@ const Game = (() => {
     return line
   }
   function settle(chime = true) {
-    const win = g.status === "won", final = g.level === 8 || g.level === B.levels.length - 1
+    const chapter = chapterOf(g.level)
+    const win = g.status === "won", final = g.level !== 5 && g.level === chapter.first + chapter.count - 1
     if (win && chime) [523, 659, 784, 1047].forEach((v, i) => note(v, .32, i * .11))
     const main = el("div", "result")
     main.append(icon(win && g.level === 5 ? 17 : level().guest + 12, 264))
@@ -1009,7 +1110,7 @@ const Game = (() => {
     main.append(el("h3", "", g.score + " 分 · " + g.got[10] + " 个夹心包"))
     main.append(el("p", "", win ? level().end : "还有一点没烤完。换成「慢慢烤」，就能接着这盘做，不限步数。"))
     const next = win
-      ? btn(final ? "查看关卡" : g.level === 5 ? "糖霜挑战" : "下一关", final ? selectLevel : () => begin(g.level + 1, g.slow), "action")
+      ? btn(final ? "查看关卡" : g.level === 5 ? "双子早餐会" : "下一关", final ? selectLevel : () => begin(g.level === 5 ? chapters[1].first : g.level + 1, g.slow), "action")
       : btn("继续慢慢烤", () => {
         g.slow = true
         g.status = "playing"
@@ -1018,7 +1119,8 @@ const Game = (() => {
         close()
       }, "action")
     const replay = btn("再烤一炉", () => begin(g.level, g.slow))
-    open(win ? (g.level === 5 ? "三个面包的秘密" : final ? level().midnight ? "特训完成！" : "试烤成功！" : "订单完成！") : "烤箱歇一歇", [
+    const ending = level().moons ? "双子早餐会 · 一人一半" : level().midnight ? "特训完成！" : "试烤成功！"
+    open(win ? (g.level === 5 ? "三个面包的秘密" : final ? ending : "订单完成！") : "烤箱歇一歇", [
       main,
       group(...(final && win ? [replay, next] : [btn("选关", selectLevel), replay, next])),
     ], "result")
@@ -1026,28 +1128,42 @@ const Game = (() => {
   function selectLevel() {
     if (busy) return
     const box = el("div", "choices"), slow = el("input"), switcher = el("label")
+    const tabs = el("nav", "chapters"), total = el("strong", "extra-title")
+    tabs.setAttribute("aria-label", "切换章节")
     slow.type = "checkbox"
     slow.checked = g.slow
     switcher.append(slow, "慢慢烤 · 不限步数")
-    B.levels.forEach((v, i) => {
-      if (i === 6) box.append(el("div", "extra-title", "糖霜挑战 · 三份试烤"))
-      if (i === 9) box.append(el("div", "extra-title", "深夜特训 · 幸运掉落"))
-      const item = btn("", () => begin(i, slow.checked), "card" + (g.level === i ? " current" : ""))
-      const tray = el("canvas")
-      tray.width = tray.height = 230
-      Art.frame(tray, v)
-      item.append(tray, el("span", "", v.name), stars(best[i]))
-      item.setAttribute(
-        "aria-label",
-        orderName(i) + " " + v.name + " · " + v.shape + " · " + best[i] + " 星",
-      )
-      box.append(item)
-    })
-    open("第一章 · 雪夜来客", [
-      box,
-      switcher,
+    function show(chapter) {
+      const { name, first, count } = chapter
+      for (const item of tabs.children) item.setAttribute("aria-pressed", +item.dataset.first === first)
+      box.replaceChildren()
+      const points = best.slice(first, first + count).reduce((a, b) => a + b, 0)
+      total.textContent = name + "　★ " + points + " / " + count * 3
+      for (let i = first; i < first + count; i++) {
+        const v = B.levels[i]
+        const item = btn("", () => begin(i, slow.checked), "card" + (g.level === i ? " current" : ""))
+        item.dataset.level = i
+        item.dataset.number = orderNumber(i)
+        const tray = el("canvas")
+        tray.width = tray.height = 230
+        Art.frame(tray, v)
+        item.append(tray, el("span", "", v.name), stars(best[i]))
+        item.setAttribute("aria-label", orderName(i) + " " + v.name + " · " + v.shape + " · " + best[i] + " 星")
+        box.append(item)
+      }
+      sheet.scrollTop = 0
+    }
+    for (const chapter of chapters) {
+      const tab = btn("", () => show(chapter), "chapter")
+      tab.dataset.first = chapter.first
+      tab.append(icon(chapter.icon, 110), chapter.name)
+      tabs.append(tab)
+    }
+    show(chapterOf(g.level))
+    open("选择烤盘", [
+      tabs, total, box, switcher,
       el("p", "note", "选择烤盘会重新开局。完成订单得一星，提前 2 步得两星，提前 5 步得三星。"),
-    ])
+    ], "levels")
   }
   function restart() {
     if (busy) return
@@ -1072,6 +1188,7 @@ const Game = (() => {
       [18, "擀一行和折叠各有一次免费机会。左右或上下对折，镜像重合的同类食材会消除。"],
       [19, "糖丝会固定食材。消除上下左右的邻格，或用设备扫过，震断一层。斜角不算。"],
       [20, "面粉霜下面可能还有糖丝。一次连消的每一轮各能震掉一层，解开后再消才能收集。"],
+      [29, "双子早餐会的月印固定在烤盘上。紫色月牙等你铺酱，红色月牙等你复烤，绿色对勾代表已经点亮。可以分几次完成。"],
       [25, "深夜特训里，主动交换做出普通三消，有 20% 机会掉落糖晶球、爆米花或横竖滚刀。爆米花点一下就炸，拖动可以交换。"],
       [2, "第一次点提示看消除位置，再点一次看交换方向。果酱只留到下一次有效操作。"],
       [12, "每一手都会保存到本浏览器。想轻松玩就到「选关」勾选慢慢烤。"],

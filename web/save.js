@@ -36,7 +36,7 @@ const BakerySave = ((B) => {
     if (
       !count(g.seed) || g.seed > 0xffffffff || !count(g.used) || !count(g.steps) || !count(g.score) ||
       ![0, 1].includes(g.pin) || ![0, 1].includes(g.fold) ||
-      !Array.isArray(g.got) || g.got.length !== (lv.midnight ? 25 : lv.cover ? 21 : 12) || !g.got.every(count) ||
+      !Array.isArray(g.got) || g.got.length !== lv.counters || !g.got.every(count) ||
       !Array.isArray(g.tiles) || g.tiles.length !== 49 ||
       !g.tiles.every((id, i) => lv.live[i] ? B.food(id) || B.power(id) : id === -1) ||
       !Array.isArray(g.jam) || !g.jam.every((i) => count(i) && lv.live[i]) ||
@@ -46,13 +46,18 @@ const BakerySave = ((B) => {
       (!g.slow && g.steps + g.used !== lv.steps) || (g.slow && ![0, lv.steps].includes(g.steps))
     ) return false
     if (!validCover(g, lv)) return false
+    if (lv.moons) {
+      if (!Array.isArray(g.lit) || new Set(g.lit).size !== g.lit.length ||
+        !g.lit.every((i) => lv.moons.includes(i)) || g.lit.length !== g.got[B.MOON] ||
+        g.lit.length && !g.got[10]) return false
+    } else if (g.lit !== undefined) return false
     const won = B.complete(g)
     const status = won ? "won" : !g.slow && !g.steps ? "lost" : "playing"
     return g.status === status && !B.matches(g.tiles, g.cover).length && B.turns(g).length > 0
   }
 
   function fresh() {
-    return { version: 4, stars: expand([]), seen: [], lessons: true, sound: true, custom: null, game: B.start() }
+    return { version: 5, stars: expand([]), seen: [], lessons: true, sound: true, custom: null, game: B.start() }
   }
   function migrate(old) {
     if (!old || old.version !== undefined || !level(old.level) || old.level >= 6 || typeof old.slow !== "boolean" ||
@@ -66,7 +71,7 @@ const BakerySave = ((B) => {
   }
   function decode(raw, version) {
     const s = JSON.parse(raw)
-    const size = version === 2 ? 6 : version === 3 ? 9 : B.levels.length
+    const size = version === 2 ? 6 : version === 3 ? 9 : version === 4 ? 14 : B.levels.length
     if (!s || s.version !== version || !stars(s.stars, size) || typeof s.sound !== "boolean" ||
       !recipe(s.custom) || !validGame(s.game) || s.game.level >= size) throw Error("invalid save")
     if (version === 2) {
@@ -74,16 +79,16 @@ const BakerySave = ((B) => {
     }
     if (typeof s.lessons !== "boolean" || !Array.isArray(s.seen) ||
       !s.seen.every((id) => typeof id === "string")) throw Error("invalid discoveries")
-    return { ...s, version: 4, stars: expand(s.stars) }
+    return { ...s, version: 5, stars: expand(s.stars) }
   }
   function open(owner, storage) {
     const suffix = owner ? ".account." + encodeURIComponent(owner) : ""
-    const key = "moon-match.v4" + suffix
+    const key = "moon-match.v5" + suffix
     let raw, data, legacy, warning = ""
     try {
       raw = storage.getItem(key)
-      if (raw !== null) data = decode(raw, 4)
-      for (const version of [3, 2]) {
+      if (raw !== null) data = decode(raw, 5)
+      for (const version of [4, 3, 2]) {
         if (data) break
         const previous = storage.getItem("moon-match.v" + version + suffix)
         if (previous !== null) data = decode(previous, version)

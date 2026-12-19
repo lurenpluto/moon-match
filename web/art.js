@@ -18,14 +18,11 @@ const Art = (() => {
   ]
   const sizes = [.82, .87, .82, .86, .8, .82, .93, .88, .91, .91, .89, .9]
   async function load() {
-    await Promise.all(["pantry", "friends", "night", "logo", "midnight"].map(async (key) => {
+    await Promise.all(["pantry", "friends", "night", "dawn", "logo", "midnight"].map(async (key) => {
       const img = new Image()
       img.src = window.moonArt?.[key] ?? "art/" + key + ".png"
       await img.decode()
-      if (key === "night") {
-        img.alt = ""
-        document.querySelector(".back").append(img)
-      }
+      img.alt = ""
       photos[key] = img
     }))
   }
@@ -145,7 +142,48 @@ const Art = (() => {
     22: [1040, 530, 468, 460], 23: [540, 540, 442, 445], 24: [15, 540, 486, 448],
     25: [30, 38, 462, 451], 26: [542, 5, 441, 490], 27: [1036, 18, 474, 486],
   }
+  function moon(state = "lit", size = 164) {
+    const canvas = document.createElement("canvas")
+    canvas.width = canvas.height = size
+    canvas.setAttribute("aria-hidden", "true")
+    const c = canvas.getContext("2d")
+    c.scale(size / 100, size / 100)
+    const lit = state === "lit", ready = state === "ready"
+    function gradient(top, bottom) {
+      const paint = c.createLinearGradient(0, 8, 0, 94)
+      paint.addColorStop(0, top)
+      paint.addColorStop(1, bottom)
+      return paint
+    }
+    function disc(radius, color, y = 50) {
+      c.beginPath()
+      c.arc(50, y, radius, 0, Math.PI * 2)
+      c.fillStyle = color
+      c.fill()
+    }
+    disc(46, lit ? "#aa5415" : "#472366", 52)
+    disc(43, gradient("#fffbe6", ready || lit ? "#ffbd29" : "#afa1ff"), 48)
+    disc(36, lit ? gradient("#5cc59a", "#11726a") : ready ? gradient("#f77c50", "#ba2556") : gradient("#8475ce", "#40337a"), 48)
+    const crescent = new Path2D("M48 19 C8 25 15 83 54 78 C69 76 78 65 80 55 C52 69 31 43 48 19 Z")
+    c.fillStyle = gradient("#fffedf", ready || lit ? "#ffd021" : "#c4bdff")
+    c.fill(crescent)
+    if (lit) {
+      c.strokeStyle = "#fffee0"
+      c.lineCap = c.lineJoin = "round"
+      c.lineWidth = 9
+      c.stroke(new Path2D("M50 38 L59 47 L78 25"))
+    } else {
+      c.fillStyle = "#fff9d7"
+      c.fill(new Path2D("M65 21 Q67 34 80 36 Q67 38 65 51 Q63 38 50 36 Q63 34 65 21"))
+    }
+    return canvas
+  }
+  function morning(show) {
+    const image = show ? photos.dawn : photos.night
+    if (!image.isConnected) document.querySelector(".back").replaceChildren(image)
+  }
   function sprite(id, size = 164, overlay = false) {
+    if (id === Bakery.MOON) return moon("lit", size)
     if (id === 21) return connected(21, [true, true, true, true], size)
     const canvas = document.createElement("canvas")
     canvas.width = size
@@ -255,7 +293,11 @@ const Art = (() => {
     layer(29, deep + "44", 5)
     layer(13, deep + "68", 4)
     layer(7, deep + "88", 2)
+    if (lv.moons && canvas.id !== "frame") {
+      const mark = moon("waiting")
+      for (const i of lv.moons) ctx.drawImage(mark, 50 + Bakery.col(i) * unit, 50 + Bakery.row(i) * unit, unit, unit)
+    }
     ctx.restore()
   }
-  return { load, sprite, connected, frame }
+  return { load, sprite, connected, frame, moon, morning }
 })()

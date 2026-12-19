@@ -175,8 +175,46 @@ const BakerTips = ((B) => {
         "这枚暂时换不动。先在别处消除，等新食材落下来。",
       label: "同类食材", value: "三个连成线", pattern: [0, 1, 2] }
   }
+  function stampTool(g) {
+    const [i] = B.pending(g)
+    if (i == null) return
+    if (g.fold) {
+      for (const axis of ["x", "y"]) {
+        const area = B.fold(g, axis).filter((k) => g.jam.includes(k))
+        if (area.length) return { tool: "fold", axis, area, label: axis === "x" ? "左右折叠" : "上下折叠" }
+      }
+    }
+    if (g.pin) return { tool: "pin", area: [i], label: "擀第 " + (B.row(i) + 1) + " 行" }
+  }
   function explain(g, i, context) {
-    const info = advice(g, i, context)
+    const plan = context?.stage === "guide" && context.hint?.guideTool
+    const info = advice(g, i, plan || context)
+    if (g.lit && info) {
+      const result = info.action && B.play(g, info.action)
+      const stamps = result?.frames[0].stamps
+      const ready = result ? B.pending(result.g) : []
+      const moon = B.levels[g.level].moons.includes(i)
+      if (stamps?.length) {
+        info.badge = "复烤亮印"
+        info.symbol = B.MOON
+        info.value = "点亮 " + stamps.length + " 枚"
+        if (plan) {
+          info.text = (plan.tool === "pin" ? "先点「擀一行」，再点这格" : "点「折叠」，选「" + plan.label.slice(0, 2) + "」") +
+            "，就能复烤这层果酱。想留住工具，再点提示看交换。"
+        } else if (!info.action.tool) {
+          const option = stampTool(g)
+          if (option?.tool === "fold") info.text += " 也可以" + option.label + "，省一步。"
+        }
+      } else if (ready.length) {
+        info.badge = "给月印铺酱"
+        info.text += " 下一手复烤可亮 " + ready.length + " 枚。"
+      } else if (moon) {
+        info.badge = g.lit.includes(i) ? "月印已亮" : g.jam.includes(i) ? "等你复烤" : "月印待铺酱"
+        if (!info.action && !g.lit.includes(i)) {
+          info.text += g.jam.includes(i) ? " 消到任一格果酱就能点亮。" : " 在这格铺酱后，下一手再复烤。"
+        }
+      }
+    }
     if (g.cover && info?.action) {
       const result = B.play(g, info.action)
       const cracks = result?.frames[0].cracks
@@ -188,6 +226,6 @@ const BakerTips = ((B) => {
     }
     return info
   }
-  return { equipment, explain, direction }
+  return { equipment, explain, direction, stampTool }
 })(typeof module === "undefined" ? Bakery : require("./engine.js"))
 if (typeof module !== "undefined") module.exports = BakerTips

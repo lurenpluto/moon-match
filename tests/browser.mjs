@@ -43,7 +43,9 @@ async function load(p, address = url) {
 }
 async function select(p, idx) {
   await p.click("#levels")
-  await p.locator(".card").nth(idx).click()
+  const card = p.locator('[data-level="' + idx + '"]')
+  if (!await card.count()) await p.locator('[data-first="' + (idx >= 14 ? 14 : idx >= 9 ? 9 : idx >= 6 ? 6 : 0) + '"]').click()
+  await card.click()
   await ready(p)
   assert.equal((await state(p)).level, idx)
 }
@@ -136,6 +138,10 @@ async function walkthrough() {
     if (idx < 5) await p.getByText("下一关", { exact: true }).click()
   }
   await shot(p, "ending")
+  await p.getByText("双子早餐会", { exact: true }).click()
+  await ready(p)
+  assert.equal((await state(p)).level, 14)
+  await select(p, 5)
   await p.reload()
   await ready(p)
   assert.equal((await state(p)).level, 5)
@@ -222,7 +228,7 @@ async function trials() {
   const p = await page(390, 844, { reducedMotion: "no-preference" })
   await load(p)
   const lesson = p.locator('#sheet[open][data-kind="lesson"]')
-  const save = () => p.evaluate(() => JSON.parse(localStorage.getItem("moon-match.v4")))
+  const save = () => p.evaluate(() => JSON.parse(localStorage.getItem("moon-match.v5")))
   const discover = async () => {
     await p.click(pos(17))
     await p.click(pos(24))
@@ -271,7 +277,8 @@ async function trials() {
   await toggle.check()
   await p.click("#close")
   await p.click("#levels")
-  await p.locator(".card").nth(6).click()
+  await p.click('[data-first="6"]')
+  await p.click('[data-level="6"]')
   for (const idx of [6, 7, 8]) {
     await stable(p)
     assert.equal(await lesson.getAttribute("data-lesson"), ["sugar", "flour", "layers"][idx - 6])
@@ -319,10 +326,109 @@ async function trials() {
     if (idx < 8) await p.getByText("下一关", { exact: true }).click()
   }
   await p.getByText("查看关卡", { exact: true }).click()
-  assert.equal(await p.locator(".card").count(), 14)
+  assert.equal(await p.locator(".card").count(), 3)
   assert.ok((await save()).stars.slice(6, 9).every(Boolean))
   await p.close()
   console.log("首次与重播、教学开关、试烤通关和双层拆解后续玩通过")
+}
+async function breakfast() {
+  const p = await page(390, 844, { reducedMotion: "no-preference" })
+  await load(p, standalone)
+  await p.click("#levels")
+  await p.click('[data-first="14"]')
+  await shot(p, "breakfast-menu")
+  assert.equal(await p.locator(".card").count(), 6)
+  await p.click('[data-level="14"]')
+  await p.waitForSelector('#sheet[open][data-lesson="moon"]')
+  await shot(p, "breakfast-intro")
+  await ready(p)
+  await p.mouse.move(1, 1)
+  const count = (name) => p.locator('.grid .stamp[data-state="' + name + '"]').count()
+  assert.equal(await count("waiting"), 2)
+  await shot(p, "breakfast-7")
+  await p.click("#hint")
+  await p.hover(pos(23))
+  await p.waitForSelector("#coach")
+  assert.match(await p.innerText("#coach"), /月印铺酱/)
+  await p.click(pos(26))
+  await p.click(pos(25))
+  await ready(p)
+  const jam = await state(p)
+  assert.equal(await count("ready"), 2)
+  await p.mouse.move(1, 1)
+  await shot(p, "breakfast-jam")
+  await p.reload()
+  await ready(p)
+  await p.getByText("接着烤", { exact: true }).click()
+  assert.deepEqual(await state(p), jam)
+  assert.equal(await count("ready"), 2)
+  await p.click("#hint")
+  await p.hover(pos(23))
+  await p.waitForSelector("#coach")
+  assert.match(await p.innerText("#coach"), /点亮 2 枚/)
+  await shot(p, "breakfast-rebake")
+  await p.click("#fold")
+  assert.match(await p.innerText("#foldX"), /亮2印/)
+  await p.click("#foldX")
+  await p.waitForSelector(".moon-link")
+  await ready(p)
+  assert.equal(await count("lit"), 2)
+  assert.equal((await state(p)).steps, 20)
+  await p.emulateMedia({ reducedMotion: "reduce" })
+  await p.reload()
+  await ready(p)
+  await p.getByText("接着烤", { exact: true }).click()
+  assert.equal(await count("lit"), 2)
+  await p.click("#levels")
+  await p.click('[data-level="14"]')
+  await stable(p)
+  assert.equal(await p.locator("#sheet[open]").count(), 0)
+  for (let idx = 14; idx < 20; idx++) {
+    let g = await state(p)
+    assert.equal(g.level, idx)
+    assert.match(await p.innerText("#levelName"), new RegExp("^" + (idx - 7) + " ·"))
+    if (idx > 14) await shot(p, "breakfast-" + (idx - 7))
+    const total = idx >= 18 ? 4 : 2
+    assert.equal(await count("waiting"), total)
+    while (g.status === "playing") {
+      const expected = await p.evaluate(() => {
+        const h = Bakery.hint(Game.state)
+        const next = Bakery.play(Game.state, h).g
+        document.querySelector("#hint").click()
+        if (Game.state.level === 16 && Game.state.used === 1 && !document.querySelector("#pin.guide")) throw Error("漏掉擀一行")
+        if (Game.state.level === 18 && Game.state.used === 5 && !document.querySelector("#tip").textContent.includes("上下折叠")) throw Error("漏掉上下折叠")
+        document.querySelector("#hint").click()
+        if (document.querySelector(".dock .guide")) throw Error("切换为交换提示后仍高亮工具")
+        document.querySelector('[data-pos="' + h.a + '"]').click()
+        document.querySelector('[data-pos="' + h.b + '"]').click()
+        return next
+      })
+      await ready(p)
+      g = await state(p)
+      assert.deepEqual(g, expected)
+      assert.equal(await count("lit"), g.lit.length)
+      assert.equal(await p.innerText("#goal29 b"), String(total - g.lit.length || "✓"))
+      if (idx === 14 && g.used === 2) {
+        assert.equal(g.fold, 1)
+        assert.ok(g.tiles.includes(11))
+      }
+    }
+    assert.equal(g.status, "won")
+    console.log("双子早餐会", idx - 7, g.used, g.lit.length)
+    if (idx < 19) {
+      await p.getByText("下一关", { exact: true }).click()
+      await ready(p)
+    }
+  }
+  await shot(p, "breakfast-end")
+  await p.getByText("查看关卡", { exact: true }).click()
+  assert.ok((await p.locator(".gold").count()) >= 6)
+  await p.click('[data-first="0"]')
+  await p.click('[data-level="0"]')
+  await ready(p)
+  assert.equal(await p.locator(".grid .stamp").count(), 0)
+  assert.equal((await state(p)).level, 0)
+  await p.close()
 }
 async function midnight() {
   const p = await page(390, 844)
@@ -642,12 +748,12 @@ async function continuation() {
   assert.equal((await state(p)).used, 0)
   await p.click("#levels")
   assert.equal(await p.locator(".gold").count(), 3)
-  await p.evaluate(() => localStorage.setItem("moon-match.v4", "unreadable"))
+  await p.evaluate(() => localStorage.setItem("moon-match.v5", "unreadable"))
   await p.reload()
   await ready(p)
   assert.match(await p.innerText("#saveWarning"), /保留原记录/)
   await p.click("#sound")
-  assert.equal(await p.evaluate(() => localStorage.getItem("moon-match.v4")), "unreadable")
+  assert.equal(await p.evaluate(() => localStorage.getItem("moon-match.v5")), "unreadable")
   console.log("旧档、动画中刷新、续烤双份、工具、重开和损坏存档通过")
   await p.close()
 }
@@ -753,9 +859,7 @@ async function ai() {
   await p.click("#close")
   mode = "delayed"
   async function startWaiting() {
-    const pending = p.waitForRequest(site + "/kapi/aicc/")
-    await send()
-    await pending
+    await Promise.all([p.waitForRequest(site + "/kapi/aicc/"), send()])
     assert.ok(await p.getByText("请 AI 设计", { exact: true }).isDisabled())
   }
   async function respondLate() {
@@ -807,7 +911,9 @@ async function ai() {
   await p.close()
 }
 try {
-  await Promise.all([walkthrough(), mobile(), responsive(), ai(), extraTime(), continuation(), guidance(), trials(), midnight(), lucky()])
+  await Promise.all([walkthrough(), mobile(), responsive(), extraTime(), continuation()])
+  await Promise.all([guidance(), trials(), midnight(), lucky(), breakfast()])
+  await ai()
   assert.deepEqual(errors, [])
   console.log("浏览器验收通过")
 } catch (e) {

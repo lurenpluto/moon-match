@@ -1,12 +1,22 @@
 # 月光消消乐 · 美术记录
 
-使用 Codex 内置 imagegen 生成六张 PNG。美术参考为用户提供的《月亮面包房》局部截图，取牛奶瓶、黄油与面粉袋的质感。游戏只读取项目内的素材。烤盘由 Canvas 计算轮廓，普通食材保持透明底，粉红层表示烤痕，亮框用来标出选择和提示。
+使用 Codex 内置 imagegen 生成七张 PNG。美术参考为用户提供的《月亮面包房》局部截图，取牛奶瓶、黄油与面粉袋的质感。游戏只读取项目内的素材。烤盘由 Canvas 计算轮廓，普通食材保持透明底，粉红层表示烤痕，亮框用来标出选择和提示。
 
 棋子图集四列三行，独立切片坐标在 `web/art.js` 的 `clips`。人物图集三列两行，依次为草莓兔、花尾狐狸、雨衣鸭、滑轮鼠、背篓熊、蓝莓冻双胞胎。滑轮鼠也在田字消中出场。烤箱图标预留给后续关卡。
 
 深夜特训图集三列两行。上排是月光糖晶球、爆米花炸弹和披萨滚刀，下排是生面团、曲奇盒和订单用的薄冰图标。棋盘上的麻绳与薄冰按上下左右连通情况绘制，曲奇盒整块覆盖盒内格子。Web Audio 合成音效，未引入外部采样。
 
+第二章的场景从雪夜转到清晨，窄屏取窗户中间的晨光。月印由 `web/art.js` 绘制，紫色月牙、红色果酱、绿色对勾分别表示待铺酱、可复烤和已点亮。
+
 ## 最终提示词
+
+### web/art/dawn.png
+
+透明背景开关为 `false`。
+
+```text
+Use case: stylized-concept. Single edge-to-edge wide horizontal 16:9 environmental background painting for the morning chapter of an original cozy Chinese casual mobile game called Moon Bakery. No game board, no UI. The viewpoint is from just behind the counter of a very cozy Alpine woodland bakery at peach sunrise after a snowy night. A soft honey-colored wood worktop with a few flour flecks spans the BOTTOM QUARTER of the image, clear and unoccupied in its middle, a small blue gingham napkin at lower left, at far lower right a small plate with two crescent rolls. Upper left: beautiful old arched timber window looking out on powder snow capped blue roofs, peach dawn sky and a sliver of silver crescent moon. Soft warm golden sun shafts. Upper right: rounded dark wooden wall shelves with little cobalt and ivory ceramics, two blueberry jam jars, a copper teapot, some hanging herbs and a basket of breads, warm highlights. Along the very top: delicate foliage and a few gold star-shaped pendant ornaments. In the top center a second timber arch and enough morning sky visible that the narrow central third is beautiful when cropped for portrait phone. Main middle half in soft focus and medium-value quiet warm apricot wood tones so a game board may be overlaid later. Charming hand-painted premium storybook background, soft chunky hand-illustrated shapes, creamy light, warm golden caramel, luminous blue and coral, charming 2.5D chibi kitchen atmosphere, magical and inviting, lovely atmospheric depth. Keep all counter lines horizontal, natural perspective, fill the entire image. No people, animals, faces, silhouettes, words, signage, text, writing, letters, panels, floating icons, interface, border or watermark.
+```
 
 ### web/art/midnight.png
 

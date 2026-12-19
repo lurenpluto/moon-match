@@ -155,10 +155,10 @@ test("0.1.3 按身份保留九关进度与教学设置，升级后可续玩半�
   const storage = { getItem: (k) => rows.get(k) ?? null, setItem: (k, v) => rows.set(k, v) }
   const s = Save.open("alice", storage)
   assert.equal(s.warning, "")
-  assert.equal(s.data.version, 4)
+  assert.equal(s.data.version, 5)
   assert.deepEqual(s.data.seen, ["6", "layers"])
   assert.equal(s.data.lessons, false)
-  assert.deepEqual(s.data.stars, [...Array(9).fill(1), ...Array(5).fill(0)])
+  assert.deepEqual(s.data.stars, [...Array(9).fill(1), ...Array(B.levels.length - 9).fill(0)])
   assert.ok(!Save.open(null, storage).data.seen.length)
   const start = B.start(11)
   const r = B.play(start, B.hint(start))
