@@ -26,6 +26,7 @@ async function page(width, height, opts = {}) {
   const p = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce", ...opts })
   p.on("pageerror", (e) => errors.push(e.message))
   p.on("console", (m) => {
+    if (m.location().url?.includes("/bucket/v1/") && /404|412/.test(m.text())) return
     if (m.type() === "error" && !m.text().includes("401")) errors.push(m.text())
   })
   p.setDefaultTimeout(7000)
@@ -51,7 +52,7 @@ async function select(p, idx) {
 }
 async function revisitEnd(p) {
   const before = await state(p)
-  const save = () => p.evaluate(() => localStorage.getItem("moon-match.v5"))
+  const save = () => p.evaluate(() => localStorage.getItem("moon-match.v6"))
   const record = await save()
   await p.getByText("把那一步再烤一次", { exact: true }).click()
   await p.getByText("本地练习", { exact: true }).click()
@@ -243,7 +244,7 @@ async function trials() {
   const p = await page(390, 844, { reducedMotion: "no-preference" })
   await load(p)
   const lesson = p.locator('#sheet[open][data-kind="lesson"]')
-  const save = () => p.evaluate(() => JSON.parse(localStorage.getItem("moon-match.v5")))
+  const save = () => p.evaluate(() => JSON.parse(localStorage.getItem("moon-match.v6")).book)
   const discover = async () => {
     await p.click(pos(17))
     await p.click(pos(24))
@@ -763,18 +764,18 @@ async function continuation() {
   assert.equal((await state(p)).used, 0)
   await p.click("#levels")
   assert.equal(await p.locator(".gold").count(), 3)
-  await p.evaluate(() => localStorage.setItem("moon-match.v5", "unreadable"))
+  await p.evaluate(() => localStorage.setItem("moon-match.v6", "unreadable"))
   await p.reload()
   await ready(p)
   assert.match(await p.innerText("#saveWarning"), /保留原记录/)
   await p.click("#sound")
-  assert.equal(await p.evaluate(() => localStorage.getItem("moon-match.v5")), "unreadable")
+  assert.equal(await p.evaluate(() => localStorage.getItem("moon-match.v6")), "unreadable")
   console.log("旧档、动画中刷新、续烤双份、工具、重开和损坏存档通过")
   await p.close()
 }
 async function practice() {
   const p = await page(390, 844, { hasTouch: true })
-  const save = () => p.evaluate(() => localStorage.getItem("moon-match.v5"))
+  const save = () => p.evaluate(() => localStorage.getItem("moon-match.v6"))
   const tap = (text) => p.getByText(text, { exact: true }).tap()
   const move = async (a, b) => {
     await p.tap(pos(a))
@@ -870,7 +871,105 @@ async function practice() {
   await p.close()
   console.log("练习单离线出题、原局对照、工具提示、重试、刷新与五种屏幕通过")
 }
+function testBucket() {
+  const docs = new Map()
+  return async function serve(route, user) {
+    const req = route.request()
+    const id = "user/moon-match.lurenpluto.bns.did/" + user + "/saves"
+    const key = "profile.json"
+    const path = new URL(req.url()).pathname
+    if (path !== "/bucket/v1/" + id + "/" + key) errors.push("unexpected save path " + path)
+    const headers = req.headers()
+    if (headers.authorization !== "Bearer test-session") errors.push("missing bucket session")
+    const head = docs.get(id)
+    if (req.method() === "GET") {
+      if (!head) return route.fulfill({ status: 404, json: { error: "no_such_key" } })
+      return route.fulfill({ headers: { "x-bucky-version": String(head.version) }, json: head.doc })
+    }
+    if (req.method() !== "PUT" || !user) errors.push("unexpected save write")
+    if (head ? +headers["x-bucky-if-version"] !== head.version : headers["if-none-match"] !== "*") {
+      return route.fulfill({ status: 412, json: { error: "precondition_failed" } })
+    }
+    const version = (head?.version ?? 0) + 1
+    if (req.postData().includes("test-session")) errors.push("session copied into save")
+    docs.set(id, { version, doc: req.postDataJSON() })
+    return route.fulfill({ json: { version, bucket_id: id, key } })
+  }
+}
+async function syncGame() {
+  const serve = testBucket()
+  const site = "https://moon-match.zone.test"
+  async function device(width) {
+    const p = await page(width, 850)
+    await p.route("**/*", async (route) => {
+      const url = new URL(route.request().url())
+      if (url.origin !== site) {
+        errors.push(url.origin)
+        return route.abort()
+      }
+      if (url.pathname.startsWith("/bucket/v1/")) return serve(route, "tester")
+      if (url.pathname === "/1.0/identifiers/self") return route.fulfill({ json: { hostname: "zone.test" } })
+      if (url.pathname === "/sso_refresh") return route.fulfill({ json: {
+        session_token: "test-session",
+        identity: { kind: "account", user_id: "tester", user_type: "user",
+          did: "did:example:tester", zone_host: "zone.test", restricted: false },
+      } })
+      const file = resolve("web", "." + url.pathname)
+      return route.fulfill({ path: file, contentType: file.endsWith(".mjs") || file.endsWith(".js") ? "text/javascript" : undefined })
+    })
+    await load(p, site + "/index.html")
+    return p
+  }
+  const sync = async (p) => {
+    await p.click("#levels")
+    await p.getByText("立即同步", { exact: true }).click()
+    await p.getByText("已同步到此 Zone", { exact: true }).waitFor()
+    await p.click("#close")
+  }
+  const a = await device(1180)
+  await a.click(pos(31))
+  await a.click(pos(24))
+  await ready(a)
+  await a.click("#levels")
+  await a.click(".practice-link")
+  await a.getByText("本地练习", { exact: true }).click()
+  await a.getByText("收藏到练习册").click()
+  await a.getByLabel("练习题名字").fill("试一试果酱")
+  await a.getByText("收藏", { exact: true }).click()
+  await a.getByText("已收藏 · 试一试果酱").waitFor()
+  await a.click("#close")
+  await sync(a)
+  const b = await device(390)
+  assert.deepEqual(await state(b), await state(a))
+  await b.getByText("接着烤", { exact: true }).click()
+  await b.click("#levels")
+  await b.click(".practice-link")
+  await b.getByText("我的练习册 · 1 道").click()
+  await shot(b, "synced-cards")
+  await b.getByText("试一试果酱", { exact: true }).click()
+  await b.getByText("开始练习", { exact: true }).click()
+  await b.click("#levels")
+  assert.deepEqual(await state(b), await state(a))
+  await select(a, 2)
+  await select(b, 4)
+  await sync(a)
+  await b.getByText("选一盘接着烤").waitFor()
+  assert.equal(await b.locator(".ticket .demo").count(), 2)
+  await shot(b, "choose-run")
+  const name = await b.locator(".ticket strong").first().innerText()
+  await b.getByText(/^保留第 1 盘/).click()
+  const chosen = await state(b)
+  assert.ok(name.includes(await b.evaluate(() => Bakery.levels[Game.state.level].name)))
+  await sync(b)
+  await a.reload()
+  await ready(a)
+  assert.deepEqual(await state(a), chosen)
+  await a.close()
+  await b.close()
+  console.log("真实 WebSDK + 模拟用户桶，双设备续玩、收藏回放与选盘通过")
+}
 async function ai() {
+  const serve = testBucket()
   const p = await page(1200, 800)
   const site = "https://moon-match.zone.test"
   let signed = false, mode = "ok", user = "tester", finish
@@ -907,6 +1006,7 @@ async function ai() {
         },
       })
     }
+    if (u.pathname.startsWith("/bucket/v1/")) return serve(route, signed ? user : null)
     if (u.pathname === "/kapi/aicc/") {
       const { params, sys } = route.request().postDataJSON()
       if (sys[1] !== "test-session") errors.push("missing session")
@@ -1134,6 +1234,7 @@ try {
   await Promise.all([walkthrough(), mobile(), responsive(), extraTime(), continuation()])
   await Promise.all([guidance(), trials(), midnight(), lucky(), breakfast()])
   await practice()
+  await syncGame()
   await ai()
   assert.deepEqual(errors, [])
   console.log("浏览器验收通过")

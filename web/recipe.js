@@ -6,7 +6,7 @@ const Chef = (() => {
   function system() {
     if (!available) throw Error("offline")
     ready ??= import("./sdk/browser.mjs").then(async ({ buckyos }) => {
-      await buckyos.initBuckyOS("moon-match.lurenpluto.bns.did")
+      await buckyos.initBuckyOS(BakerySync.app)
       return buckyos
     }).catch(() => {
       ready = null
@@ -19,11 +19,26 @@ const Chef = (() => {
     const info = await (await system()).getAccountInfo()
     return info?.user_id || null
   }
+  async function connect() {
+    const user = await account()
+    if (!user) return null
+    const sdk = await system()
+    const zone = sdk.getZoneHostName()
+    if (!zone) throw Error("changed")
+    const { bucket } = await import("./sdk/browser.mjs")
+    const id = bucket.userBucketId(BakerySync.app, user, "saves")
+    const remote = BakerySync.bucket(sdk.getBucketClient(), id, async () => {
+      const current = await account()
+      if (!current) throw Error("offline")
+      if (current !== user || sdk.getZoneHostName() !== zone) throw Error("changed")
+    })
+    return { user, zone, remote }
+  }
   async function currentPlayer() {
     let timer
     try {
       return await Promise.race([
-        account(),
+        connect(),
         new Promise((resolve) => { timer = setTimeout(() => resolve(null), 3000) }),
       ])
     } catch {

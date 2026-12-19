@@ -7,9 +7,11 @@ case "${1:-help}" in
   deploy) shift; exec node scripts/deploy-ood.mjs "$@" ;;
   test) exec node --test tests/*.test.cjs tests/*.test.mjs ;;
   browser) exec node tests/browser.mjs ;;
+  native) exec node scripts/storage-probe.mjs ;;
   standalone) exec node scripts/standalone.mjs ;;
   help|-h|--help)
-    echo '用法  ./moon-match pack | check | deploy [--build | --probe] | test | browser | standalone'
+    echo '用法  ./moon-match pack | check | deploy [--build | --probe] | test | browser | native | standalone'
+    echo '  native          临时启动隔离的 nfs_server，验证用户存档读写'
     echo '  pack            离线打包并验包'
     echo '  check           只检查现有安装包'
     echo '  deploy          安装或升级已打好的包，完成后输出游戏地址'

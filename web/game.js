@@ -6,7 +6,7 @@ const Game = (() => {
   const reduced = matchMedia("(prefers-reduced-motion:reduce)")
   const loginKey = "moon-match.return.v2"
   let g, busy = false, selected = -1, tool = "", pointer, hintTimer, tipTimer, aiRun, hint
-  let owner, store, best, custom, sound, audio, lastOrder, lessons, seen, queue = []
+  let owner, store, best, customRecipes, cards, sound, audio, lastOrder, lessons, seen, queue = []
   const practiceKey = "moon-match.practice-return.v1"
   const history = []
   let drill, lastPractice
@@ -33,7 +33,7 @@ const Game = (() => {
   }
   function save() {
     if (drill) return
-    warn(store.write({ version: 5, stars: best, sound, custom, game: g, lessons, seen: [...seen] }))
+    warn(store.write({ stars: best, sound, recipes: customRecipes, cards, game: g, lessons, seen: [...seen] }))
   }
   function note(freq, time = .13, delay = 0, type = "sine", end = freq * 1.035, volume = .085) {
     if (!sound || !window.AudioContext) return
@@ -857,6 +857,7 @@ const Game = (() => {
       await animateTurn(result, action)
     } finally {
       busy = false
+      store.retry()
       bar()
       if (drill) {
         if (drill.solved || drill.path.length === drill.card.limit) practiceResult()
@@ -1005,27 +1006,27 @@ const Game = (() => {
     if (!sheet.open) sheet.showModal()
     sheet.scrollTop = 0
   }
-  function scene({ game, move, frame, after }) {
+  function scene({ game, move = {}, frame, after }) {
     const tray = el("div", "demo")
     const { a, b } = move
     const mouse = b == null && game.tiles[a] === 9
-    const targets = frame.hit.filter((i) => i !== a)
+    const targets = frame?.hit.filter((i) => i !== a)
     const lv = B.levels[game.level], nodes = []
     let runner
     for (const i of B.cells) {
       if (!lv.live[i]) continue
-      const active = frame.hit.includes(i)
+      const active = frame?.hit.includes(i)
       const cell = place(el("span", "bit" + (active ? " lit" : "")), i)
       if (game.jam.includes(i)) cell.classList.add("jammed")
-      const img = icon(frame.before[i], 88)
+      const img = icon((frame?.before ?? game.tiles)[i], 88)
       cell.append(img)
       tray.append(cell)
       nodes[i] = cell
       if (game.cover?.[i]) {
         coverTile(cell, game.cover[i], game.cover, i)
-        if (frame.cracks.some((c) => c.i === i)) cell.classList.add("release")
+        if (frame?.cracks.some((c) => c.i === i)) cell.classList.add("release")
       }
-      if (reduced.matches) continue
+      if (!frame || reduced.matches) continue
       if (b != null && (i === a || i === b)) {
         img.animate([{ transform: delta(i, i === a ? b : a) }, { transform: "none" }],
           { delay: 350, duration: 440, fill: "backwards", easing: "ease-in-out" })
@@ -1041,6 +1042,12 @@ const Game = (() => {
       img.animate([{ scale: 1 }, { scale: 1.22, offset: .44 }, { scale: .48, opacity: .45 }],
         { delay, duration: 340, fill: "forwards", easing: "ease-out" })
       cell.style.setProperty("--pop", delay + "ms")
+    }
+    tray.setAttribute("aria-hidden", "true")
+    if (!frame) {
+      stamps(tray, game)
+      cookieBox(tray, lv, game.got[23])
+      return tray
     }
     if (lv.moons) {
       stamps(tray, reduced.matches ? after : game)
@@ -1074,7 +1081,6 @@ const Game = (() => {
       baked.append(icon(id, 120))
       tray.append(baked)
     }
-    tray.setAttribute("aria-hidden", "true")
     return tray
   }
   function lesson(key, replay = false) {
@@ -1163,6 +1169,7 @@ const Game = (() => {
   })
   sheet.addEventListener("close", () => {
     if (sheet.open) return
+    store.retry()
     if (!finished()) {
       tip()
       later()
@@ -1200,6 +1207,60 @@ const Game = (() => {
       group(...(final && win ? [replay, next] : [btn("选关", selectLevel), replay, next])),
     ], "result")
   }
+  function syncBar() {
+    const bar = el("div", "sync-bar")
+    const label = el("span", "sync-status", store.status)
+    label.setAttribute("role", "status")
+    const account = el("div")
+    if (owner) account.append(el("strong", "", owner))
+    account.append(label)
+    bar.append(account)
+    if (owner) {
+      bar.append(btn("立即同步", () => store.sync()))
+    } else if (Chef.available) {
+      bar.append(btn("登录同步", async () => {
+        try { await Chef.login() } catch { label.textContent = "暂时无法登录，访客进度留在本机" }
+      }))
+    }
+    return bar
+  }
+  function safeToSync() {
+    return !g || !busy && !drill && !aiRun && !pointer && !tool && selected < 0 &&
+      (!sheet.open || ["levels", "resume", "result"].includes(sheet.dataset.kind))
+  }
+  function synced(updated) {
+    if (!g) return
+    if (store.warning) warn(store.warning)
+    const label = $(".sync-status")
+    if (label) label.textContent = store.status
+    if (!updated) return
+    const data = store.data
+    const levelsOpen = sheet.open && sheet.dataset.kind === "levels"
+    if (data.choices.length > 1) return chooseRun(data)
+    const game = restoredGame(data)
+    preferences(data)
+    if (!BakerySync.equal(game, g)) {
+      history.length = 0
+      display(game)
+      if (inProgress(game)) resume()
+      else tip("已接上另一台设备的烤盘")
+    } else if (levelsOpen) selectLevel()
+  }
+  function chooseRun(data) {
+    const nodes = [el("p", "note", "几台设备走出了不同的棋。星星、配方和收藏已合并，选好后只保留一盘进度。")]
+    data.choices.forEach((game, index) => {
+      const caption = game.status === "won" ? "已完成" : game.status === "lost" ? "已结束" : "已走 " + game.used + " 步"
+      nodes.push(ticket(game, true), btn("保留第 " + (index + 1) + " 盘 · " + caption, () => {
+        if (!store.choose(index)) {
+          warn(store.warning)
+          return
+        }
+        history.length = 0
+        welcome()
+      }, "action"))
+    })
+    open("选一盘接着烤", nodes, "handoff")
+  }
   function selectLevel() {
     if (busy) return
     const box = el("div", "choices"), slow = el("input"), switcher = el("label")
@@ -1236,7 +1297,7 @@ const Game = (() => {
     }
     show(chapterOf(g.level))
     open("选择烤盘", [
-      tabs, total, box, practiceLink(), switcher,
+      tabs, total, box, practiceLink(), switcher, syncBar(),
       el("p", "note", "选择烤盘会重新开局。完成订单得一星，提前 2 步得两星，提前 5 步得三星。"),
     ], "levels")
   }
@@ -1300,6 +1361,37 @@ const Game = (() => {
     body.append(el("strong", "", title), el("p", "", text))
     card.append(portrait, body)
     return card
+  }
+  function collection() {
+    const list = el("details", "clue favorites")
+    list.append(el("summary", "", "我的练习册 · " + cards.length + " 道"))
+    cards.forEach((card, i) => {
+      const openCard = btn("", () => practicePreview([], { ...card, source: "我的练习册" }, {}, false))
+      openCard.append(el("strong", "", card.title), el("small", "", "第 " + (i + 1) + " 题 · " +
+        B.levels[card.start.level].name + " · " + Practice.goals[card.goal][0] + " · " + card.limit + " 手"))
+      list.append(openCard)
+    })
+    return list
+  }
+  function keepCard(card, title) {
+    const wrap = el("details", "clue favorites")
+    const input = el("input")
+    input.maxLength = 24
+    input.placeholder = title
+    input.setAttribute("aria-label", "练习题名字")
+    const label = el("summary", "", "收藏到练习册")
+    const keep = btn("收藏", () => {
+      const item = BakerySync.favorite(card, input.value.trim() || title)
+      if (!cards.some((x) => BakerySync.equal(x, item))) {
+        cards.push(item)
+        save()
+        if (store.warning) cards.pop()
+      }
+      label.textContent = store.warning ? "收藏失败，请检查本机存储" : "已收藏 · " + item.title
+      wrap.open = false
+    })
+    wrap.append(label, group(input, keep))
+    return wrap
   }
   function practiceDesk(draft = {}) {
     if (busy || drill) return
@@ -1370,9 +1462,10 @@ const Game = (() => {
     const nodes = [
       memo("今天想练哪一手？", history.length >= 2 ? "我记下了刚才的烤盘。试试另一种走法，回来还能接着烤。" :
         "先从这盘找题，找不到就翻翻我的私藏。练习不影响原局。"),
+      ...(cards.length ? [collection()] : []),
       form, input, group(local, ...(Chef.available ? [invite, stop] : [])), msg, receipt,
       el("small", "note", Chef.available
-        ? "仅点「请店长出题」才发灵感和候选摘要给 BuckyOS AICC。最多一次，可能消耗额度。棋盘和走法留在本机。"
+        ? "仅点「请店长出题」才发灵感和候选摘要给 BuckyOS AICC。最多一次，可能消耗额度。不会把棋盘和走法发给 AI。"
         : "离线也能做题。在 BuckyOS 的 HTTPS 页面登录后可请 AI 店长选题。"),
     ]
     open("奶油店长的练习单", nodes, "practice")
@@ -1397,9 +1490,10 @@ const Game = (() => {
     if (!online && pool.length > 1) controls.push(btn("换一题", () => {
       practicePreview(pool, pool[(pool.indexOf(card) + 1) % pool.length], opts, false)
     }))
-    open(online ? "店长来信 · AI 练习单" : "奶油店长 · 本地练习", [
+    open(card.title || (online ? "店长来信 · AI 练习单" : "奶油店长 · 本地练习"), [
       memo(meta.guest + "的委托", order, icon(B.levels[card.start.level].guest + 12, 220)),
       task, description, hint, el("small", "note", "每次有效操作算一手，免费工具也算。随时可以回到原局。"),
+      ...(!card.title ? [keepCard(card, title)] : []),
       group(...controls, start), ...(online ? [el("small", "note receipt", lastPractice)] : []),
     ], "assignment")
   }
@@ -1416,6 +1510,7 @@ const Game = (() => {
     sound = old
     volume()
     display(home)
+    store.retry()
     if (finished()) settle(false)
   }
   function practiceInfo() {
@@ -1517,7 +1612,7 @@ const Game = (() => {
     function choose(r) {
       hint = null
       g.recipe = r
-      if (r && !B.recipes.includes(r)) custom = r
+      if (r && ![...B.recipes, ...customRecipes].some((item) => BakerySync.equal(item, r))) customRecipes.push(r)
       save()
       bar()
       close()
@@ -1534,7 +1629,7 @@ const Game = (() => {
       b.append(el("b", "", r?.name ?? "经典烘焙"), el("small", "", B.describe(r)))
       return b
     }
-    for (const r of [null, ...B.recipes, ...(custom ? [custom] : [])]) recipes.append(recipeButton(r))
+    for (const r of [null, ...B.recipes, ...customRecipes]) recipes.append(recipeButton(r))
     const useAI = btn("请 AI 设计", async () => {
       if (useAI.disabled) return
       const text = input.value.trim()
@@ -1578,7 +1673,7 @@ const Game = (() => {
         el(
           "small",
           "note",
-          "仅点击后将灵感发给 AICC，最多一次模型请求，可能消耗额度。新配方会替换上次收藏。",
+          "仅点击后将灵感发给 AICC，最多一次模型请求，可能消耗额度。同名但做法不同的配方会分别收藏。",
         ),
         msg,
         receipt,
@@ -1623,7 +1718,7 @@ const Game = (() => {
   function inProgress(game) {
     return game.status !== "won" && (game.used > 0 || !game.pin || !game.fold)
   }
-  function ticket(game) {
+  function ticket(game, preview = false) {
     const lv = B.levels[game.level]
     const card = el("div", "ticket")
     const details = el("div")
@@ -1639,30 +1734,36 @@ const Game = (() => {
       el("strong", "", orderName(game.level) + " · " + lv.name),
       el("small", "", (game.slow ? "慢慢烤" : "还剩 " + game.steps + " 步") + " · " + game.score + " 分"),
     )
-    card.append(icon(12 + lv.guest, 240), details, targets)
+    if (preview) details.append(el("small", "", game.recipe?.name || "经典烘焙"))
+    card.append(preview ? scene({ game }) : icon(12 + lv.guest, 240), details, targets)
     return card
   }
   function resume() {
     if (g.status === "lost") return settle(false)
     if (!inProgress(g)) return
     open("这一炉还热着", [
-      ticket(g),
+      ticket(g), ...(owner ? [syncBar()] : []),
       el("p", "welcome", g.jam.length ? "果酱还在，下一手有机会烤出夹心包。" : "食材都留在原位，接着完成这份订单吧。"),
       group(btn("重新开炉", restart), btn("接着烤", close, "action")),
     ], "resume")
   }
-  function restore(data) {
+  function preferences(data) {
     best = data.stars
     lessons = data.lessons
     seen = new Set(data.seen)
     sound = data.sound
-    custom = data.custom
+    customRecipes = data.recipes
+    cards = data.cards
     volume()
-    const game = data.game
-    display(game.status === "won" ? B.start(game.level, game.slow, game.recipe) : game)
+  }
+  function restoredGame({ game }) {
+    return game.status === "won" ? B.start(game.level, game.slow, game.recipe) : game
   }
   function welcome() {
-    restore(store.data)
+    const data = store.data
+    preferences(data)
+    display(restoredGame(data))
+    if (data.choices.length > 1) return chooseRun(data)
     if (store.warning) warn(store.warning)
     let draft
     try {
@@ -1697,7 +1798,14 @@ const Game = (() => {
           save()
           sheet.close()
         }), btn("带回记录", () => {
-          restore(store.legacy)
+          const old = store.legacy
+          best = best.map((n, i) => Math.max(n, old.stars[i]))
+          if (old.custom && !customRecipes.some((r) => BakerySync.equal(r, old.custom))) customRecipes.push(old.custom)
+          if (!data.choices.length) {
+            display(old.game)
+            sound = old.sound
+            volume()
+          } else sheet.close()
           save()
         }, "action")),
       ], "handoff")
@@ -1706,11 +1814,20 @@ const Game = (() => {
   }
   async function boot() {
     try {
-      const [id] = await Promise.all([Chef.currentPlayer(), Art.load()])
-      owner = id
+      const [account] = await Promise.all([Chef.currentPlayer(), Art.load()])
+      owner = account?.user
       let storage
       try { storage = localStorage } catch {}
-      store = BakerySave.open(owner, storage)
+      store = BakerySync.open({ ...account, storage, safe: safeToSync, changed: synced })
+      if (owner) {
+        await Promise.race([store.sync(), new Promise((resolve) => setTimeout(resolve, 1500))])
+        const refresh = () => { if (!document.hidden) store.sync() }
+        window.addEventListener("online", refresh)
+        window.addEventListener("focus", refresh)
+        window.addEventListener("pagehide", () => store.flush())
+        document.addEventListener("visibilitychange", () => document.hidden ? store.flush() : refresh())
+        setInterval(refresh, 45000)
+      }
       $("#pin span").append(icon(6))
       $("#fold span").append(icon(8))
       $("#bun").append(icon(10))

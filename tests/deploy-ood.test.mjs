@@ -323,10 +323,10 @@ test("部署失败、版本未切换均不能报成功", async () => {
   )
 })
 
-test("仅接受无额外权限、无后端的静态 Web 包", () => {
-  const doc = { categories: ["web"], selector_type: "static" }
+test("仅接受无额外权限且只带私有存档桶的静态 Web 包", async () => {
+  const doc = JSON.parse(await readFile(new URL("../dapp_meta/app.json", import.meta.url)))
   assert.ok(checkProfile(doc))
-  assert.ok(checkProfile({ ...doc, permissions: [], service_config_tips: {} }))
+  assert.ok(!checkProfile({ ...doc, service_config_tips: {} }))
   for (
     const override of [
       { selector_type: "single" },
@@ -401,6 +401,7 @@ test("验收当前消消乐首页、脚本、SDK、样式和游戏插画，拒�
     "/game.js",
     "/engine.js",
     "/save.js",
+    "/sync.js",
     "/advice.js",
     "/lessons.js",
     "/practice.js",

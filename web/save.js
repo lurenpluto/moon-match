@@ -118,8 +118,8 @@ const BakerySave = ((B) => {
       }
       return warning
     }
-    return { data: data ?? fresh(), legacy, warning, write }
+    return { data: data ?? fresh(), hasData: !!data, legacy, warning, write }
   }
-  return { open, validGame }
+  return { open, validGame, fresh }
 })(typeof module === "undefined" ? Bakery : require("./engine.js"))
 if (typeof module !== "undefined") module.exports = BakerySave

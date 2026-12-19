@@ -219,11 +219,12 @@ export async function probe(candidate, info, get = localHttps) {
       ["/game.js", "const Game ="],
       ["/engine.js", "const Bakery ="],
       ["/save.js", "const BakerySave ="],
+      ["/sync.js", appId],
       ["/advice.js", "const BakerTips ="],
       ["/lessons.js", "const Lessons ="],
       ["/practice.js", "const Practice ="],
       ["/art.js", "const Art ="],
-      ["/recipe.js", appId],
+      ["/recipe.js", "const Chef ="],
       ["/game.css", ".tray"],
       ["/sdk/browser.mjs", "buckyos"],
     ]

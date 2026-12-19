@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { copyFile, mkdir, readdir, readFile, stat, unlink } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { promisify } from "node:util"
+import { isDeepStrictEqual, promisify } from "node:util"
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 export const buckyRoot = process.env.BUCKYOS_ROOT || "/opt/buckyos"
@@ -95,7 +95,9 @@ export const versionTag = (version) => '<meta name="version" content="' + versio
 export function checkProfile(doc) {
   return doc?.selector_type === "static" && doc.categories?.length === 1 &&
     doc.categories[0] === "web" && noScopes(doc.permissions) &&
-    Object.keys(doc.service_config_tips ?? {}).length === 0
+    isDeepStrictEqual(doc.service_config_tips, {
+      storage_quota_mib: 8, buckets: { saves: { kind: "data", data_policy: "app_data", versioning: false } },
+    })
 }
 
 export async function checkPackage() {
