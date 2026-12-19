@@ -49,6 +49,19 @@ async function select(p, idx) {
   await ready(p)
   assert.equal((await state(p)).level, idx)
 }
+async function revisitEnd(p) {
+  const before = await state(p)
+  const save = () => p.evaluate(() => localStorage.getItem("moon-match.v5"))
+  const record = await save()
+  await p.getByText("把那一步再烤一次", { exact: true }).click()
+  await p.getByText("本地练习", { exact: true }).click()
+  await p.getByText("开始练习", { exact: true }).click()
+  await p.click("#hint")
+  await p.click("#levels")
+  assert.deepEqual(await state(p), before)
+  assert.equal(await save(), record)
+  assert.equal(await p.getAttribute("#sheet", "data-kind"), "result")
+}
 async function extraTime() {
   const p = await page(375, 667)
   await load(p)
@@ -64,6 +77,7 @@ async function extraTime() {
   const before = await state(p)
   assert.equal(before.status, "lost")
   await shot(p, "last-step")
+  await revisitEnd(p)
   await p.reload()
   await ready(p)
   assert.deepEqual(await state(p), before)
@@ -138,6 +152,7 @@ async function walkthrough() {
     if (idx < 5) await p.getByText("下一关", { exact: true }).click()
   }
   await shot(p, "ending")
+  await revisitEnd(p)
   await p.getByText("双子早餐会", { exact: true }).click()
   await ready(p)
   assert.equal((await state(p)).level, 14)
@@ -757,11 +772,110 @@ async function continuation() {
   console.log("旧档、动画中刷新、续烤双份、工具、重开和损坏存档通过")
   await p.close()
 }
+async function practice() {
+  const p = await page(390, 844, { hasTouch: true })
+  const save = () => p.evaluate(() => localStorage.getItem("moon-match.v5"))
+  const tap = (text) => p.getByText(text, { exact: true }).tap()
+  const move = async (a, b) => {
+    await p.tap(pos(a))
+    await p.tap(pos(b))
+    await ready(p)
+  }
+  await load(p, standalone)
+  await select(p, 14)
+  await move(26, 25)
+  await move(22, 29)
+  const orig = await state(p), record = await save()
+  await p.tap("#levels")
+  await shot(p, "practice-select")
+  await p.tap("#practice")
+  assert.equal(await p.getByText("请店长出题", { exact: true }).count(), 0)
+  await shot(p, "practice-desk")
+  await tap("本地练习")
+  assert.match(await p.innerText("#content"), /本局第 1 手前/)
+  await shot(p, "practice-intro")
+  await tap("开始练习")
+  await ready(p)
+  await p.tap("#hint")
+  assert.equal(await p.locator(".marked").count(), 2)
+  await shot(p, "practice-hint")
+  await move(26, 25)
+  await p.tap("#sound")
+  await p.tap("#fold")
+  await p.tap("#foldX")
+  await ready(p)
+  assert.equal(await p.getAttribute("#sheet", "data-kind"), "practiceResult")
+  assert.equal(await p.locator(".routes details").count(), 3)
+  assert.match(await p.innerText(".routes"), /原局走法/)
+  await shot(p, "practice-result")
+  await tap("再练一次")
+  assert.equal(await p.innerText("#moves"), "3")
+  await p.tap("#cook")
+  await tap("回原局")
+  assert.deepEqual(await state(p), orig)
+  assert.equal(await save(), record)
+  await p.tap("#levels")
+  await p.tap("#practice")
+  await p.selectOption("[name=goal]", "fold")
+  await tap("本地练习")
+  await tap("开始练习")
+  await move(26, 25)
+  await p.tap("#hint")
+  await p.hover(pos(23))
+  await p.waitForSelector("#coach")
+  assert.match(await p.innerText("#coach"), /左右对折/)
+  assert.doesNotMatch(await p.innerText("#coach"), /再点提示看交换/)
+  await p.tap("#levels")
+  await p.tap("#levels")
+  await p.tap("#practice")
+  await p.selectOption("[name=goal]", "pin")
+  await p.selectOption("[name=limit]", "2")
+  await p.selectOption("[name=ban]", "power")
+  await tap("本地练习")
+  await tap("开始练习")
+  for (const [width, height] of [[320, 480], [390, 844], [568, 320], [768, 1024], [1366, 768]]) {
+    await p.setViewportSize({ width, height })
+    assert.deepEqual(await p.evaluate(() => ["#tip", "#levelName", "#goals", ".dock", "#cook"].filter((s) => {
+      const el = document.querySelector(s)
+      return el.scrollWidth > el.clientWidth + 2
+    })), [], width + "x" + height)
+  }
+  await p.setViewportSize({ width: 390, height: 844 })
+  await p.tap("#hint")
+  const [a, b] = await p.locator(".marked").evaluateAll((nodes) => nodes.map((n) => +n.dataset.pos))
+  await move(a, b)
+  await p.tap("#hint")
+  assert.equal(await p.locator("#pin.guide").count(), 1)
+  const target = await p.locator(".cell.guide").first().getAttribute("data-pos")
+  await p.tap("#pin")
+  await p.tap(pos(target))
+  await ready(p)
+  assert.equal(await p.innerText("#heading"), "练习完成！")
+  await tap("再练一次")
+  await p.tap("#pin")
+  await p.tap(pos(23))
+  await ready(p)
+  await p.evaluate(() => {
+    const { a, b } = Bakery.turns(Game.state).find((m) => !Practice.forbidden(Bakery.play(Game.state, m), "power"))
+    for (const i of [a, b]) document.querySelector('[data-pos="' + i + '"]').click()
+  })
+  await ready(p)
+  assert.match(await p.innerText("#heading"), /再试/)
+  await tap("再练一次")
+  await p.reload()
+  await ready(p)
+  await tap("接着烤")
+  assert.deepEqual(await state(p), orig)
+  assert.equal(await save(), record)
+  await p.close()
+  console.log("练习单离线出题、原局对照、工具提示、重试、刷新与五种屏幕通过")
+}
 async function ai() {
   const p = await page(1200, 800)
   const site = "https://moon-match.zone.test"
   let signed = false, mode = "ok", user = "tester", finish
   const calls = []
+  let cancels = 0
   await p.route("**/*", async (route) => {
     const u = new URL(route.request().url())
     if (u.origin === "https://sys.zone.test" && u.pathname === "/login") {
@@ -796,12 +910,25 @@ async function ai() {
     if (u.pathname === "/kapi/aicc/") {
       const { params, sys } = route.request().postDataJSON()
       if (sys[1] !== "test-session") errors.push("missing session")
+      if (params.method === "helper.llm_chat") {
+        if (params.idempotency_key !== calls.at(-1).idempotency_key) errors.push("wrong cancellation key")
+        return route.fulfill({ json: { sys: [sys[0]], result: { state: "running", task_id: "mock-order" } } })
+      }
+      if (params.task_id === "mock-order") {
+        cancels++
+        return route.fulfill({ json: { sys: [sys[0]], result: { accepted: true } } })
+      }
       calls.push(params)
+      if (mode === "expired") {
+        return route.fulfill({ json: { sys: [sys[0]], error: "Login expired", code: "invalid_token" } })
+      }
       if (mode === "quota") {
         return route.fulfill({ json: { sys: [sys[0]], error: "No credit", code: "quota_exhausted" } })
       }
       if (mode === "delayed") await new Promise((resolve) => { finish = resolve })
-      const text = JSON.stringify({ name: "蓝莓拥抱", flavor: 0, effect: mode === "bad" ? "bad" : "twins" })
+      const text = JSON.stringify(params.response_format.json_schema.name === "moon_practice"
+        ? { id: mode === "bad" ? "unknown" : "P1", order: "能让我们的两个月亮一起出炉吗？", hint: "找找能盖住两枚月牙的同一层果酱。" }
+        : { name: "蓝莓拥抱", flavor: 0, effect: mode === "bad" ? "bad" : "twins" })
       const result = {
         status: "succeeded",
         message: { role: "assistant", content: [{ type: "text", text }] },
@@ -908,11 +1035,105 @@ async function ai() {
   assert.deepEqual(await state(p), baked)
   assert.equal(calls.length, 5)
   console.log("本机 WebSDK + 模拟登录、返回续玩、双账号、错误、无额度、取消、超时，AICC", calls.length, "次点单")
+  signed = false
+  mode = "ok"
+  await p.setViewportSize({ width: 390, height: 844 })
+  await p.reload()
+  await ready(p)
+  const click = (text) => p.getByText(text, { exact: true }).click()
+  const desk = async () => {
+    await p.click("#levels")
+    await p.click("#practice")
+  }
+  const ask = () => click("请店长出题")
+  const idea = "请给我三步以内点亮双印，不用炸弹的题"
+  await click("接着烤")
+  await desk()
+  await p.fill("textarea", idea)
+  await ask()
+  await click("登录后再出题")
+  await p.waitForSelector("#sheet[open][data-kind=practice]")
+  assert.equal(await p.inputValue("textarea"), idea)
+  assert.equal(await p.evaluate(() => sessionStorage.getItem("moon-match.practice-return.v1")), null)
+  assert.deepEqual(await state(p), baked)
+  assert.equal(calls.length, 5)
+  const record = await p.evaluate(() => JSON.stringify(localStorage))
+  await shot(p, "practice-ask")
+  await ask()
+  await p.waitForSelector("#sheet[data-kind=assignment]")
+  assert.match(await p.innerText(".receipt"), /通过验证 · 1 次请求/)
+  assert.match(await p.innerText("#content"), /双印/)
+  assert.match(await p.innerText("#content"), /禁用炸弹/)
+  assert.equal(calls.length, 6)
+  const sent = calls.at(-1)
+  assert.equal(sent.response_format.json_schema.name, "moon_practice")
+  assert.equal(sent.logical_model, "llm.chat")
+  assert.deepEqual(sent.disable, { web_search: true })
+  const prompt = sent.messages[0].content[0].text
+  assert.ok(prompt.includes(idea))
+  assert.doesNotMatch(prompt, /"seed"|"tiles"|"paths"|"got"|"stars"|"history"|user_id|test-session|蓝莓拥抱/)
+  await p.click("summary")
+  await shot(p, "practice-ai")
+  await click("开始练习")
+  await ready(p)
+  assert.equal(await p.innerText("#moves"), "3")
+  await p.click("#hint")
+  await p.click("#levels")
+  assert.deepEqual(await state(p), baked)
+  assert.equal(calls.length, 6)
+  await desk()
+  mode = "bad"
+  await ask()
+  await p.getByText(/没通过本机检查/).waitFor()
+  assert.equal(calls.length, 7)
+  mode = "quota"
+  await ask()
+  await p.getByText(/AI 额度不足/).waitFor()
+  assert.equal(calls.length, 8)
+  mode = "expired"
+  await ask()
+  await p.getByText(/登录状态已变化/).waitFor()
+  assert.equal(calls.length, 9)
+  mode = "delayed"
+  for (const action of ["stop", "close", "timeout"]) {
+    if (action === "timeout") {
+      await desk()
+      await p.evaluate(() => {
+        const timer = window.setTimeout
+        window.setTimeout = (f, ms, ...args) => timer(f, ms === 35000 ? 400 : ms, ...args)
+      })
+    }
+    const waiting = p.waitForRequest((r) => r.url() === site + "/kapi/aicc/" && !!r.postDataJSON().params.messages)
+    await p.evaluate(() => {
+      const invite = document.querySelector("#content .action")
+      invite.click()
+      invite.click()
+    })
+    await waiting
+    const cancel = p.waitForResponse((r) => r.url() === site + "/kapi/aicc/" && !!r.request().postDataJSON().params.task_id)
+    if (action === "stop") await click("停止等待")
+    if (action === "close") await p.click("#close")
+    if (action === "timeout") await p.getByText(/等待超时。/).waitFor()
+    await cancel
+    await respondLate()
+    assert.equal(await p.locator("#sheet[data-kind=assignment]").count(), 0)
+    assert.deepEqual(await state(p), baked)
+  }
+  assert.equal(calls.length, 12)
+  assert.equal(new Set(calls.map((r) => r.idempotency_key)).size, calls.length)
+  assert.equal(cancels, 3)
+  await click("本地练习")
+  await click("开始练习")
+  await p.click("#levels")
+  assert.deepEqual(await state(p), baked)
+  assert.equal(await p.evaluate(() => JSON.stringify(localStorage)), record)
+  console.log("练习单真实 WebSDK + 模拟登录、出题、过期、非法题号、额度、取消、迟到响应通过")
   await p.close()
 }
 try {
   await Promise.all([walkthrough(), mobile(), responsive(), extraTime(), continuation()])
   await Promise.all([guidance(), trials(), midnight(), lucky(), breakfast()])
+  await practice()
   await ai()
   assert.deepEqual(errors, [])
   console.log("浏览器验收通过")

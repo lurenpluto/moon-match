@@ -1,6 +1,6 @@
 # 月光消消乐 · 美术记录
 
-使用 Codex 内置 imagegen 生成七张 PNG。美术参考为用户提供的《月亮面包房》局部截图，取牛奶瓶、黄油与面粉袋的质感。游戏只读取项目内的素材。烤盘由 Canvas 计算轮廓，普通食材保持透明底，粉红层表示烤痕，亮框用来标出选择和提示。
+使用 Codex 内置 imagegen 生成八张 PNG。美术参考为用户提供的《月亮面包房》局部截图，取牛奶瓶、黄油与面粉袋的质感。游戏只读取项目内的素材。烤盘由 Canvas 计算轮廓，普通食材保持透明底，粉红层表示烤痕，亮框用来标出选择和提示。
 
 棋子图集四列三行，独立切片坐标在 `web/art.js` 的 `clips`。人物图集三列两行，依次为草莓兔、花尾狐狸、雨衣鸭、滑轮鼠、背篓熊、蓝莓冻双胞胎。滑轮鼠也在田字消中出场。烤箱图标预留给后续关卡。
 
@@ -8,7 +8,17 @@
 
 第二章的场景从雪夜转到清晨，窄屏取窗户中间的晨光。月印由 `web/art.js` 绘制，紫色月牙、红色果酱、绿色对勾分别表示待铺酱、可复烤和已点亮。
 
+奶油店长是戴月牙饼干厨师帽的奶油色小猫，抱着爱心练习单。使用透明底独立立绘，在选关、出题、练习和讲解时出现。
+
 ## 最终提示词
+
+### web/art/cream.png
+
+透明背景开关为 `true`。
+
+```text
+Use case: stylized-concept. For an original cozy Chinese match-three bakery game, one single 1:1 transparent PNG character icon of the friendly pastry chef "Cream", an adorable round ivory white chibi kitten baker holding up a small kraft order pad with a single raspberry-red heart on it in one paw, and gripping a short golden pencil in the other paw. Full head and upper bust, peeking forward towards viewer, both small paws visible. Big cream-colored fluffy chef toque decorated with one tiny yellow crescent biscuit off center, small pointy ears with pink inside, enormous glossy cocoa brown round eyes with warm reflections, a little open smiling mouth, rosy round cheeks, two delicate whiskers, a saturated blueberry violet kerchief and turquoise apron. Beautifully lit dimensional 2.5D kawaii toy-like portrait. Rich warm velvety fur with subtle fine painted texture and golden highlights on upper left, dark thin cocoa contours. Very premium detailed hand painted storybook mobile game quality, inviting and magical. A single simple chunky cute silhouette legible at 80px; fit the whole head, hat and paws in frame occupying 90 percent of the square with clear air all around. Pure transparent background including between ears. No sticker border, white outline, text, lettering, numerals, watermark, UI, backdrop, sparkles, table, floor, basket, other decoration or cast shadow.
+```
 
 ### web/art/dawn.png
 

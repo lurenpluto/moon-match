@@ -393,7 +393,7 @@ test("同版本升级后对新包再次预检，返回新版本供 HTTPS 验收"
   assert.deepEqual(actions, [["0.1.0", true], ["0.1.0", false], ["0.1.1", true], ["0.1.1", false]])
 })
 
-test("验收当前消消乐首页、脚本、SDK、样式和五张图片，拒绝旧版本和错误页", async () => {
+test("验收当前消消乐首页、脚本、SDK、样式和游戏插画，拒绝旧版本和错误页", async () => {
   const { version } = JSON.parse(await readFile(new URL("../dapp_meta/app.json", import.meta.url)))
   const candidate = { ...pkg, version }
   const paths = [
@@ -403,6 +403,7 @@ test("验收当前消消乐首页、脚本、SDK、样式和五张图片，拒�
     "/save.js",
     "/advice.js",
     "/lessons.js",
+    "/practice.js",
     "/art.js",
     "/recipe.js",
     "/game.css",
@@ -414,6 +415,7 @@ test("验收当前消消乐首页、脚本、SDK、样式和五张图片，拒�
     "/art/pantry.png",
     "/art/friends.png",
     "/art/midnight.png",
+    "/art/cream.png",
   ]
   const assets = new Map()
   for (const path of paths) {

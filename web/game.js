@@ -7,6 +7,9 @@ const Game = (() => {
   const loginKey = "moon-match.return.v2"
   let g, busy = false, selected = -1, tool = "", pointer, hintTimer, tipTimer, aiRun, hint
   let owner, store, best, custom, sound, audio, lastOrder, lessons, seen, queue = []
+  const practiceKey = "moon-match.practice-return.v1"
+  const history = []
+  let drill, lastPractice
   const pieces = []
   const level = () => B.levels[g.level]
   const chapters = [
@@ -29,6 +32,7 @@ const Game = (() => {
     banner.hidden = !text
   }
   function save() {
+    if (drill) return
     warn(store.write({ version: 5, stars: best, sound, custom, game: g, lessons, seen: [...seen] }))
   }
   function note(freq, time = .13, delay = 0, type = "sine", end = freq * 1.035, volume = .085) {
@@ -87,6 +91,8 @@ const Game = (() => {
       ? "点任意一行，擀掉整行食材"
       : tool === "fold"
       ? "选一个折法，同样的食材会一起消除"
+      : drill
+      ? Practice.goals[drill.card.goal][0] + " · " + Practice.bans[drill.card.ban] + " · 工具算一手"
       : !g.used && g.level === 0 && g.pin && g.fold
       ? "三消铺果酱 · " + (matchMedia("(hover:hover)").matches ? "悬停" : "长按") + "棋子看建议"
       : level().moons
@@ -106,6 +112,14 @@ const Game = (() => {
     if (msg && !grid.querySelector(".direction,.guide")) tipTimer = setTimeout(() => tip(), 2400)
   }
   function drawGoals(got, score, cover = g.cover) {
+    if (drill) {
+      const { card, solved } = drill
+      const left = card.goal === "two" ? Math.max(0, 2 - got[10] + card.start.got[10]) : 1
+      $("#goals b").textContent = solved ? "✓" : card.goal === "pair" ? "× 2" : "× " + left
+      $("#score").textContent = score - card.start.score
+      $("#bread").textContent = got[10] - card.start.got[10]
+      return
+    }
     for (const [k, goal] of Object.entries(level().goals)) {
       const box = $("#goal" + k)
       const left = B.remaining(level(), k, got, cover)
@@ -283,13 +297,13 @@ const Game = (() => {
     $("#fold i").textContent = g.fold
     $("#pin").disabled = !g.pin
     $("#fold").disabled = !g.fold
-    $("#moves").textContent = g.slow ? "∞" : g.steps
-    $("#movesLabel").textContent = g.slow ? "慢慢烤" : "剩余步数"
+    $("#moves").textContent = drill ? drill.card.limit - drill.path.length : g.slow ? "∞" : g.steps
+    $("#movesLabel").textContent = drill ? "还可操作" : g.slow ? "慢慢烤" : "剩余步数"
     $("#pin").classList.toggle("chosen", tool === "pin")
     $(".dock").hidden = tool === "fold"
     $("#foldMenu").hidden = tool !== "fold"
-    $("#cook").classList.toggle("active", !!g.recipe)
-    $("#cook").title = g.recipe ? B.describe(g.recipe) : "自选配方"
+    $("#cook").classList.toggle("active", !!drill || !!g.recipe)
+    $("#cook").title = drill ? "查看练习单或重试" : g.recipe ? B.describe(g.recipe) : "自选配方"
   }
   function draw() {
     Art.morning(!!level().moons)
@@ -310,7 +324,28 @@ const Game = (() => {
     drawCover(g.cover, g.got)
     sauce(g.jam)
     stamps(grid, g)
-    $(".mascot").replaceChildren(icon(12 + level().guest, 320))
+    document.body.classList.toggle("practicing", !!drill)
+    $("#levels").lastChild.textContent = drill ? "返回" : "选关"
+    $("#cook").lastChild.textContent = drill ? "练习单" : "配方"
+    $("#cook span").replaceChildren(drill ? Art.cream() : icon(18))
+    $(".targets .sub").textContent = drill ? "本题目标" : "还需收集"
+    $(".mascot").replaceChildren(drill ? Art.cream() : icon(12 + level().guest, 320))
+    if (drill) {
+      const { card } = drill
+      const [label, id] = Practice.goals[card.goal]
+      $("#levelName").textContent = "练习 · " + label
+      $("#line").textContent = card.order || Practice.goals[card.goal][2]
+      const target = el("div", "goal")
+      target.append(icon(id), el("b"))
+      $("#goals").replaceChildren(target)
+    } else {
+      drawOrder()
+    }
+    drawGoals(g.got, g.score)
+    bar()
+    tip()
+  }
+  function drawOrder() {
     $("#levelName").replaceChildren(
       el("span", "ordinal", g.cover ? "" : "第 "),
       g.cover ? orderName(g.level) : String(orderNumber(g.level)),
@@ -325,9 +360,6 @@ const Game = (() => {
       box.append(+k === B.MOON ? Art.moon("waiting") : icon(+k), el("b"))
       $("#goals").append(box)
     }
-    drawGoals(g.got, g.score)
-    bar()
-    tip()
   }
   const coach = $("#coach")
   let helpTimer, inspected, foldAxis
@@ -388,8 +420,15 @@ const Game = (() => {
     dismiss()
     const i = +node.dataset.pos
     const stage = node.classList.contains("guide") ? "guide" : node.classList.contains("marked") ? "marked" : ""
-    const info = BakerTips.explain(g, i, { stage, hint, selected, tool, axis: foldAxis })
+    const guide = drill && stage === "guide" && hint?.guideTool
+    let info = BakerTips.explain(g, i, guide || { stage, hint, selected, tool, axis: foldAxis })
     if (!info) return
+    if (drill && info.action) {
+      const result = B.play(g, info.action)
+      if (result && Practice.forbidden(result, drill.card.ban)) {
+        info = { badge: "本题限制", text: "这手会触发禁用的设备，换个走法吧。", label: Practice.bans[drill.card.ban], value: "不扣手数" }
+      }
+    }
     for (const k of g.cover?.[i] ? info.area : info.breaks ?? []) pieces[k].classList.add("contact")
     const head = el("div", "coach-name")
     const id = g.cover?.[i] === B.TIN ? 23 : g.tiles[i]
@@ -443,6 +482,24 @@ const Game = (() => {
     clearMark()
     tool = ""
     bar()
+    if (drill) {
+      const move = Practice.findNext(drill.card, g, drill.path)
+      if (!move) return tip("暂时没找到走法 · 点练习单可重试")
+      if (move.tool) {
+        const axis = move.tool
+        const area = axis === "pin" ? [move.a] : B.fold(g, axis)
+        const button = axis === "pin" ? "pin" : "fold"
+        hint = { guideTool: { tool: button, axis, area, label: Practice.describeMove(g, move) } }
+        for (const i of area) pieces[i].classList.add("guide")
+        $("#" + button).classList.add("guide")
+        return tip("试试" + hint.guideTool.label)
+      }
+      if (move.a === move.b) {
+        pieces[move.a].classList.add("guide")
+        return tip(Practice.describeMove(g, move))
+      }
+      hint = move
+    }
     if (!hint) {
       hint = B.hint(g)
       if (!hint) return
@@ -498,6 +555,7 @@ const Game = (() => {
   }
   function begin(index, slow) {
     if (busy) return
+    history.length = 0
     display(B.start(index, slow, g.recipe))
     if (!discover([Lessons.intro(level())])) save()
   }
@@ -764,9 +822,10 @@ const Game = (() => {
     tool = ""
     bar()
     tip()
-    const result = B.play(g, action)
+    const result = drill ? Practice.step(drill.card, g, action) : B.play(g, action)
     const { a, b } = action
     if (!result) {
+      if (drill && B.play(g, action)) return tip(Practice.bans[drill.card.ban] + " · 换个走法，不扣手数")
       if (action.tool) return tip("这个方向还没有相同食材")
       note(195, .11)
       busy = true
@@ -783,16 +842,29 @@ const Game = (() => {
     }
     busy = true
     hint = null
+    if (drill) {
+      drill.path.push(action)
+      drill.solved = result.solved
+    } else {
+      history.push({ g, move: action })
+      if (history.length > 20) history.shift()
+    }
     g = result.g
     if (g.status === "won") best[g.level] = Math.max(best[g.level], B.stars(g))
     save()
-    if (!g.slow) $("#moves").textContent = result.g.steps
+    if (!drill && !g.slow) $("#moves").textContent = result.g.steps
     try {
       await animateTurn(result, action)
     } finally {
       busy = false
       bar()
-      if (!discover(Lessons.discover(result, action)) && finished()) settle()
+      if (drill) {
+        if (drill.solved || drill.path.length === drill.card.limit) practiceResult()
+        else {
+          tip()
+          later()
+        }
+      } else if (!discover(Lessons.discover(result, action)) && finished()) settle()
       else if (!sheet.open) {
         if (!result.frames.some((f) => f.gifts.length || f.count || f.cracks.length) && result.frames.length < 2) {
           tip()
@@ -891,7 +963,8 @@ const Game = (() => {
     tool = "pin"
     bar()
     const [i] = B.pending(g)
-    tip(i == null ? "" : "点第 " + (B.row(i) + 1) + " 行的果酱，复烤亮印")
+    const at = drill && hint?.guideTool?.tool === "pin" ? hint.guideTool.area[0] : i
+    tip(at == null ? "" : "点第 " + (B.row(at) + 1) + " 行的果酱复烤")
   }
   $("#fold").onclick = () => {
     if (locked()) return
@@ -909,7 +982,8 @@ const Game = (() => {
     }
     bar()
     tip()
-    aim(BakerTips.stampTool(g)?.axis ?? (B.fold(g, "x").length ? "x" : "y"))
+    const suggested = drill && hint?.guideTool?.tool === "fold" ? hint.guideTool.axis : BakerTips.stampTool(g)?.axis
+    aim(suggested ?? (B.fold(g, "x").length ? "x" : "y"))
     if (!B.fold(g, "x").length && !B.fold(g, "y").length) tip("还没有对称的食材，稍后再试")
   }
   $("#cancelFold").onclick = cancel
@@ -927,7 +1001,7 @@ const Game = (() => {
     $("#heading").textContent = title
     content.replaceChildren(...nodes)
     sheet.dataset.kind = type
-    $("#close").hidden = type === "result" || type === "handoff"
+    $("#close").hidden = type === "result" || type === "handoff" || type === "practiceResult"
     if (!sheet.open) sheet.showModal()
     sheet.scrollTop = 0
   }
@@ -1075,11 +1149,12 @@ const Game = (() => {
     return box
   }
   function close() {
+    aiRun?.abort()
+    if (sheet.dataset.kind === "practiceResult") return leavePractice()
     if (sheet.dataset.kind === "handoff") return
     if (sheet.dataset.kind === "replay") return rules()
     if (sheet.dataset.kind === "lesson" && queue.length) return lesson(queue.shift())
     if (finished()) return settle(false)
-    aiRun?.abort()
     sheet.close()
   }
   sheet.addEventListener("cancel", (e) => {
@@ -1121,7 +1196,7 @@ const Game = (() => {
     const replay = btn("再烤一炉", () => begin(g.level, g.slow))
     const ending = level().moons ? "双子早餐会 · 一人一半" : level().midnight ? "特训完成！" : "试烤成功！"
     open(win ? (g.level === 5 ? "三个面包的秘密" : final ? ending : "订单完成！") : "烤箱歇一歇", [
-      main,
+      main, practiceLink(),
       group(...(final && win ? [replay, next] : [btn("选关", selectLevel), replay, next])),
     ], "result")
   }
@@ -1161,7 +1236,7 @@ const Game = (() => {
     }
     show(chapterOf(g.level))
     open("选择烤盘", [
-      tabs, total, box, switcher,
+      tabs, total, box, practiceLink(), switcher,
       el("p", "note", "选择烤盘会重新开局。完成订单得一星，提前 2 步得两星，提前 5 步得三星。"),
     ], "levels")
   }
@@ -1210,6 +1285,222 @@ const Game = (() => {
       el("small", "note", "月亮面包房 · 月光消消乐  " + $('meta[name="version"]').content),
     ])
   }
+  function practiceLink() {
+    const link = btn("", () => practiceDesk(), "practice-link")
+    link.id = "practice"
+    const title = el("span")
+    title.append(el("strong", "", finished() ? "把那一步再烤一次" : "奶油店长的练习单"),
+      el("small", "", finished() ? "回看本局 · 换个走法" : Chef.available ? "本地练习 · AI 出题" : "从这盘挑一道小谜题"))
+    link.append(Art.cream(), title, el("b", "", "›"))
+    return link
+  }
+  function memo(title, text, portrait = Art.cream()) {
+    const card = el("div", "memo")
+    const body = el("div")
+    body.append(el("strong", "", title), el("p", "", text))
+    card.append(portrait, body)
+    return card
+  }
+  function practiceDesk(draft = {}) {
+    if (busy || drill) return
+    const form = el("div", "practice-form"), input = el("textarea")
+    const msg = el("div", "note"), receipt = el("small", "note receipt", lastPractice || "")
+    receipt.hidden = !lastPractice
+    msg.setAttribute("role", "status")
+    function picker(name, label, choices, initial) {
+      const wrap = el("label", "", label), select = el("select")
+      select.name = name
+      for (const [key, value] of Object.entries(choices)) select.add(new Option(value, key))
+      select.value = Object.hasOwn(choices, draft[name]) ? draft[name] : initial
+      wrap.append(select)
+      form.append(wrap)
+      return select
+    }
+    const goals = Object.fromEntries(Object.entries(Practice.goals).map(([key, [title]]) => [key, title]))
+    const goal = picker("goal", "想练什么", { auto: "店长推荐", ...goals }, "auto")
+    const limit = picker("limit", "最多", { 2: "2 手", 3: "3 手", 4: "4 手" }, "3")
+    const ban = picker("ban", "条件", Practice.bans, "none")
+    input.rows = 2
+    input.placeholder = "比如，三步内点亮双印，不用炸弹"
+    input.setAttribute("aria-label", "练习灵感")
+    input.maxLength = 100
+    input.value = draft.text || ""
+    function settings() {
+      return { text: input.value.trim(), goal: goal.value, limit: limit.value, ban: ban.value }
+    }
+    const local = btn("本地练习", () => order(false), Chef.available ? "alt" : "action")
+    const invite = btn("请店长出题", () => order(true), "action")
+    const stop = btn("停止等待", () => aiRun?.abort())
+    stop.hidden = true
+    async function order(online) {
+      if (aiRun) return
+      const opts = settings()
+      const filter = Practice.rules(opts.text, opts.goal, +opts.limit, opts.ban)
+      const pool = Practice.candidates(g, history, filter)
+      if (!pool.length) {
+        msg.textContent = "这次没找到合适的走法，换个条件再试试吧。"
+        return
+      }
+      let card = pool[0]
+      if (online) {
+        const controls = [input, goal, limit, ban, local]
+        for (const c of controls) c.disabled = true
+        stop.hidden = false
+        card = await askChef(invite, msg, receipt, true,
+          (signal, count) => Chef.exercise(opts.text, pool, filter, signal, owner, count))
+        stop.hidden = true
+        for (const c of controls) c.disabled = false
+        if (!card) {
+          if (msg.dataset.login && msg.isConnected) {
+            msg.append(btn("登录后再出题", async () => {
+              try {
+                sessionStorage.setItem(practiceKey, JSON.stringify({ ...settings(), time: Date.now() }))
+                await Chef.login()
+              } catch {
+                msg.textContent = "暂时无法登录，可以先练本地题。"
+              }
+            }))
+          }
+          return
+        }
+      }
+      if (!Practice.verified(card, filter)) return
+      practicePreview(pool, card, opts, online)
+    }
+    const nodes = [
+      memo("今天想练哪一手？", history.length >= 2 ? "我记下了刚才的烤盘。试试另一种走法，回来还能接着烤。" :
+        "先从这盘找题，找不到就翻翻我的私藏。练习不影响原局。"),
+      form, input, group(local, ...(Chef.available ? [invite, stop] : [])), msg, receipt,
+      el("small", "note", Chef.available
+        ? "仅点「请店长出题」才发灵感和候选摘要给 BuckyOS AICC。最多一次，可能消耗额度。棋盘和走法留在本机。"
+        : "离线也能做题。在 BuckyOS 的 HTTPS 页面登录后可请 AI 店长选题。"),
+    ]
+    open("奶油店长的练习单", nodes, "practice")
+  }
+  function practicePreview(pool, card, opts, online) {
+    const meta = Practice.summary(card)
+    const [title, id] = Practice.goals[card.goal]
+    const task = el("div", "assignment")
+    const name = el("div")
+    name.append(el("strong", "", title), el("small", "", card.limit + " 手内 · " + meta.restriction))
+    task.append(icon(id), name, el("span", "", "已试烤"))
+    const order = card.order || (card.original ? "刚才的果酱还来得及！能帮我把它再烤一次吗？" :
+      "想尝尝刚出炉的点心，陪我试试这个烤盘吧！")
+    const description = el("p", "note", card.source + " · " + meta.tray + "盘 · " + (card.start.recipe?.name ?? "经典烘焙"))
+    const hint = el("details", "clue")
+    hint.append(el("summary", "", "偷看一条提示"), el("p", "", card.clue || Practice.goals[card.goal][2]))
+    const start = btn("开始练习", () => {
+      drill = { home: g, card, sound }
+      retryPractice()
+    }, "action")
+    const controls = [btn("换条件", () => practiceDesk(opts))]
+    if (!online && pool.length > 1) controls.push(btn("换一题", () => {
+      practicePreview(pool, pool[(pool.indexOf(card) + 1) % pool.length], opts, false)
+    }))
+    open(online ? "店长来信 · AI 练习单" : "奶油店长 · 本地练习", [
+      memo(meta.guest + "的委托", order, icon(B.levels[card.start.level].guest + 12, 220)),
+      task, description, hint, el("small", "note", "每次有效操作算一手，免费工具也算。随时可以回到原局。"),
+      group(...controls, start), ...(online ? [el("small", "note receipt", lastPractice)] : []),
+    ], "assignment")
+  }
+  function retryPractice() {
+    if (busy) return
+    drill.path = []
+    drill.solved = false
+    display(structuredClone(drill.card.start))
+  }
+  function leavePractice() {
+    if (busy) return
+    const { home, sound: old } = drill
+    drill = null
+    sound = old
+    volume()
+    display(home)
+    if (finished()) settle(false)
+  }
+  function practiceInfo() {
+    if (busy) return
+    const { card } = drill
+    open("练习单 · " + Practice.goals[card.goal][0], [
+      memo("店长的小提示", card.clue || Practice.goals[card.goal][2]),
+      el("p", "", card.limit + " 手内 · " + Practice.bans[card.ban] + " · " + (card.start.recipe?.name ?? "经典烘焙")),
+      el("p", "note", "免费工具也算一手。点「提示」可以看走法。退出练习后，原局的步数和工具都会保留。"),
+      group(btn("回原局", leavePractice), btn("重试", retryPractice), btn("继续练习", close, "action")),
+    ], "exercise")
+  }
+  function practiceResult() {
+    const { card, path, solved } = drill
+    const report = Practice.replay(card, path)
+    const routes = el("div", "routes")
+    function route(label, data, expand) {
+      const item = el("details")
+      const summary = el("summary")
+      summary.append(el("strong", "", label), el("span", "", data.lines.length + " 手 · " + data.buns + " 包 · " + data.stamps + " 月印"))
+      const moves = el("ol")
+      for (const line of data.lines) moves.append(el("li", "", line))
+      const spent = [data.pin < card.start.pin && "擀一行", data.fold < card.start.fold && "折叠"].filter(Boolean)
+      item.append(summary, moves, el("small", "", "消耗 " + data.cost + " 步 · " + (spent.length ? "用了" + spent.join("和") : "未用工具")))
+      if (data.made.length) item.append(el("div", "note", "做出" + data.made.join("、")))
+      item.open = expand
+      routes.append(item)
+    }
+    route("这次练习", report, false)
+    if (card.original) route("原局走法", Practice.replay(card, card.original), false)
+    let added = 0
+    for (const moves of card.paths) {
+      const data = Practice.replay(card, moves)
+      if (data.lines.join() === report.lines.join()) continue
+      route(added ? "另一种走法" : "店长示范", data, added === 0)
+      added++
+    }
+    const text = solved ? "烤好啦！你用了 " + path.length + " 手。" +
+      (added || card.original ? "展开对比两次烘焙的成果吧。" : "这条路和我想的一样！") :
+      "差一点点！点开店长示范，看看下一炉可以怎么走。"
+    open(solved ? "练习完成！" : "再试一炉吧", [
+      memo(Practice.goals[card.goal][0], text), routes,
+      group(btn("再练一次", retryPractice), btn("回原局", leavePractice, "action")),
+    ], "practiceResult")
+  }
+  async function askChef(button, msg, receipt, practice, request) {
+    if (aiRun || button.disabled) return
+    const task = new AbortController()
+    const started = performance.now()
+    let requests = 0, status = practice ? "练习单已通过验证" : "配方已送达"
+    receipt.hidden = true
+    delete msg.dataset.login
+    aiRun = task
+    button.disabled = true
+    msg.textContent = practice ? "正在请奶油店长挑选练习单…" : "正在请奶油店长试配…"
+    const timer = setTimeout(() => task.abort("timeout"), 35000)
+    try {
+      const stopped = new Promise((_, reject) =>
+        task.signal.addEventListener("abort", () => reject(Error("cancelled")), { once: true })
+      )
+      const result = await Promise.race([request(task.signal, () => requests++), stopped])
+      task.signal.throwIfAborted()
+      return result
+    } catch (e) {
+      if (task.signal.aborted && task.signal.reason !== "timeout") {
+        status = "已停止等待"
+        msg.textContent = "已停止等待。已发出的请求仍可能计入用量。"
+        return
+      }
+      const [reason, message] = Chef.failure(e, task.signal, practice)
+      status = reason
+      msg.textContent = message
+      if (e.message === "login") msg.dataset.login = "yes"
+    } finally {
+      clearTimeout(timer)
+      const elapsed = ((performance.now() - started) / 1000).toFixed(1)
+      receipt.textContent = status + " · " + requests + " 次请求 · " + elapsed + " 秒"
+      if (practice) lastPractice = receipt.textContent
+      else lastOrder = receipt.textContent
+      receipt.hidden = false
+      if (!task.signal.aborted || task.signal.reason === "timeout") msg.scrollIntoView({ block: "nearest" })
+      if (aiRun === task) aiRun = null
+      button.disabled = false
+    }
+  }
   function cook(draft = "") {
     if (busy) return
     const recipes = el("div")
@@ -1252,20 +1543,9 @@ const Game = (() => {
         input.focus()
         return
       }
-      const task = new AbortController()
-      const started = performance.now()
-      let requests = 0, status = "配方已送达"
-      receipt.hidden = true
-      aiRun = task
-      useAI.disabled = true
-      msg.textContent = "正在请奶油店长试配…"
-      const timer = setTimeout(() => task.abort("timeout"), 35000)
-      try {
-        const stopped = new Promise((_, reject) =>
-          task.signal.addEventListener("abort", () => reject(Error("cancelled")), { once: true })
-        )
-        const result = await Promise.race([Chef.generate(text, task.signal, owner, () => requests++), stopped])
-        if (task.signal.aborted) return
+      const result = await askChef(useAI, msg, receipt, false,
+        (signal, count) => Chef.generate(text, signal, owner, count))
+      if (result) {
         const box = el("div", "recipe")
         box.append(
           el("b", "", result.name),
@@ -1273,39 +1553,21 @@ const Game = (() => {
           btn("收进配方册并使用", () => choose(result), "action"),
         )
         msg.replaceChildren(box)
-      } catch (e) {
-        if (task.signal.aborted && task.signal.reason !== "timeout") {
-          status = "已停止等待"
-          return
-        }
-        const [reason, message] = Chef.failure(e, task.signal)
-        status = reason
-        msg.textContent = message
-        if (e.message === "login") {
-          msg.append(btn("登录并带回这盘棋", async () => {
-            try {
-              sessionStorage.setItem(loginKey, JSON.stringify({ game: g, draft: input.value, time: Date.now() }))
-            } catch {
-              msg.textContent = "暂存失败，请允许浏览器存储后重试。仍可选用本地配方。"
-              return
-            }
-            try {
-              await Chef.login()
-            } catch {
-              sessionStorage.removeItem(loginKey)
-              msg.textContent = "登录失败，仍可选用本地配方。"
-            }
-          }))
-        }
-      } finally {
-        clearTimeout(timer)
-        const elapsed = ((performance.now() - started) / 1000).toFixed(1)
-        lastOrder = status + " · " + requests + " 次请求 · " + elapsed + " 秒"
-        receipt.textContent = lastOrder
-        receipt.hidden = false
-        if (!task.signal.aborted || task.signal.reason === "timeout") msg.scrollIntoView({ block: "nearest" })
-        if (aiRun === task) aiRun = null
-        useAI.disabled = false
+      } else if (msg.dataset.login) {
+        msg.append(btn("登录并带回这盘棋", async () => {
+          try {
+            sessionStorage.setItem(loginKey, JSON.stringify({ game: g, draft: input.value, time: Date.now() }))
+          } catch {
+            msg.textContent = "暂存失败，请允许浏览器存储后重试。仍可选用本地配方。"
+            return
+          }
+          try {
+            await Chef.login()
+          } catch {
+            sessionStorage.removeItem(loginKey)
+            msg.textContent = "登录失败，仍可选用本地配方。"
+          }
+        }))
       }
     }, "action")
     const nodes = [el("p", "", "选一份配方，下一手生效。"), recipes, el("h3", "", "奶油店长 · BuckyOS AI")]
@@ -1343,10 +1605,10 @@ const Game = (() => {
     save()
     note(659)
   }
-  $("#levels").onclick = selectLevel
-  $("#reset").onclick = restart
-  $("#help").onclick = rules
-  $("#cook").onclick = () => cook()
+  $("#levels").onclick = () => drill ? leavePractice() : selectLevel()
+  $("#reset").onclick = () => drill ? retryPractice() : restart()
+  $("#help").onclick = () => drill ? practiceInfo() : rules()
+  $("#cook").onclick = () => drill ? practiceInfo() : cook()
   function pendingGuest() {
     try {
       const raw = sessionStorage.getItem(loginKey)
@@ -1402,6 +1664,16 @@ const Game = (() => {
   function welcome() {
     restore(store.data)
     if (store.warning) warn(store.warning)
+    let draft
+    try {
+      const raw = sessionStorage.getItem(practiceKey)
+      if (raw) {
+        sessionStorage.removeItem(practiceKey)
+        const d = JSON.parse(raw)
+        if (owner && typeof d?.text === "string" && d.text.length <= 100 && Number.isFinite(d.time) &&
+          d.time <= Date.now() && Date.now() - d.time < 900000) draft = d
+      }
+    } catch {}
     const pending = pendingGuest()
     if (pending) {
       open("登录成功 · 欢迎回来", [
@@ -1429,7 +1701,8 @@ const Game = (() => {
           save()
         }, "action")),
       ], "handoff")
-    } else resume()
+    } else if (draft) practiceDesk(draft)
+    else resume()
   }
   async function boot() {
     try {
@@ -1440,7 +1713,6 @@ const Game = (() => {
       store = BakerySave.open(owner, storage)
       $("#pin span").append(icon(6))
       $("#fold span").append(icon(8))
-      $("#cook span").append(icon(18))
       $("#bun").append(icon(10))
       welcome()
       $("#loading").hidden = true

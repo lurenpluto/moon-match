@@ -561,6 +561,7 @@ const Bakery = (() => {
         cracks,
         beams,
         stamps,
+        puff: !!bonus && g.recipe.effect === "puff",
         cover: g.cover?.slice(),
         before,
         hit: [...hit],

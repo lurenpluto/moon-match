@@ -2,7 +2,7 @@
   "schema_version": 1,
   "did": "did:bns:moon-match.lurenpluto",
   "name": "moon-match",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "owner": "did:bns:lurenpluto",
   "author": "did:bns:lurenpluto",
   "show_name": "月光消消乐",
@@ -12,8 +12,8 @@
   "presentation": {
     "title": { "zh-CN": "月光消消乐", "en": "Moon Bakery Match" },
     "summary": {
-      "zh-CN": "和双胞胎一起吃早餐，复烤果酱点亮月印，完成两章十二份订单和八关特别挑战。",
-      "en": "Bake breakfast for the twins, light the moon stamps and try twelve story orders and eight bonus bakes."
+      "zh-CN": "和奶油店长再烤一次，练习刚才错过的好棋。可请 BuckyOS AI 出题，也能离线挑战 20 个烤盘。",
+      "en": "Revisit a missed move with Chef Cream. Try a BuckyOS AI challenge or play 20 levels offline."
     },
     "description": {},
     "icons": {},

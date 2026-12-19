@@ -18,7 +18,7 @@ const Art = (() => {
   ]
   const sizes = [.82, .87, .82, .86, .8, .82, .93, .88, .91, .91, .89, .9]
   async function load() {
-    await Promise.all(["pantry", "friends", "night", "dawn", "logo", "midnight"].map(async (key) => {
+    await Promise.all(["pantry", "friends", "night", "dawn", "logo", "midnight", "cream"].map(async (key) => {
       const img = new Image()
       img.src = window.moonArt?.[key] ?? "art/" + key + ".png"
       await img.decode()
@@ -299,5 +299,5 @@ const Art = (() => {
     }
     ctx.restore()
   }
-  return { load, sprite, connected, frame, moon, morning }
+  return { load, sprite, connected, frame, moon, morning, cream: () => photos.cream.cloneNode() }
 })()
