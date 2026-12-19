@@ -1,10 +1,28 @@
 # 月光消消乐 · 美术记录
 
-使用 Codex 内置 imagegen 生成五张 PNG。美术参考为用户提供的《月亮面包房》局部截图，取牛奶瓶、黄油与面粉袋的质感。游戏只读取项目内的素材。烤盘由 Canvas 计算轮廓，普通食材保持透明底，粉红层表示烤痕，亮框用来标出选择和提示。
+使用 Codex 内置 imagegen 生成六张 PNG。美术参考为用户提供的《月亮面包房》局部截图，取牛奶瓶、黄油与面粉袋的质感。游戏只读取项目内的素材。烤盘由 Canvas 计算轮廓，普通食材保持透明底，粉红层表示烤痕，亮框用来标出选择和提示。
 
 棋子图集四列三行，独立切片坐标在 `web/art.js` 的 `clips`。人物图集三列两行，依次为草莓兔、花尾狐狸、雨衣鸭、滑轮鼠、背篓熊、蓝莓冻双胞胎。滑轮鼠也在田字消中出场。烤箱图标预留给后续关卡。
 
+深夜特训图集三列两行。上排是月光糖晶球、爆米花炸弹和披萨滚刀，下排是生面团、曲奇盒和订单用的薄冰图标。棋盘上的麻绳与薄冰按上下左右连通情况绘制，曲奇盒整块覆盖盒内格子。Web Audio 合成音效，未引入外部采样。
+
 ## 最终提示词
+
+### web/art/midnight.png
+
+透明背景开关为 `true`。
+
+```text
+Use case: stylized-concept. Asset: a single 1536 by 1024 wide transparent game sprite atlas for an original cozy Moon Bakery match-three mobile game. Exactly SIX separated full-size premium glossy illustrated toy-like objects in a strict evenly spaced 3-column, 2-row grid of equal square 512x512 cells. Invisible grid! Transparent PNG, true empty alpha everywhere between and around objects. No background, floor, drop shadows, no lettering, digits, badges, frame, borders, or white outline. One bold clear chunky silhouette per cell with 11 percent empty margin all four sides inside each equal cell. No part touching. Inviting polished 2.5D hand-painted cute chibi Chinese casual game item art, gentle thin dark caramel edge, vibrant jewel colors and creamy highlights from upper left, rounded dimensional forms, very legible at 45 pixels.
+Top row left to right:
+1. A perfect round full moon crystal candy orb, deep cornflower blue and lavender iridescent faceted sugar glass with glowing silver white crescent moon and two little golden star sprinkles trapped inside. No stand.
+2. A plump round red and cream striped popcorn bomb cup overflowing with fluffy buttery popcorn, short curved chocolate wick and a tiny golden spark.
+3. A single big round polished silver PIZZA CUTTER wheel with center brass axle and short chunky glossy tomato-red handle pointing diagonally up right.
+Bottom row left to right:
+4. A single cute raw bread dough creature, soft light warm peach and honey beige puffy blobby sourdough with one little bubble on its head, sleepy dark round eyes, tiny curved smile, rosy cheeks, two side folds. No plate.
+5. An opaque closed square strawberry-red metal cookie gift tin, front-on mostly top-down, rounded corners, gold rim, beautiful teal ribbon and bow with a single large chocolate chip cookie medallion in center of lid. No perspective tilt.
+6. A shiny large chunky clear cyan blue ice cube, faceted angular glossy edges with white glints, simple white six-point snowflake in the center.
+```
 
 ### web/art/pantry.png
 

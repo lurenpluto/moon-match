@@ -18,7 +18,7 @@ const Art = (() => {
   ]
   const sizes = [.82, .87, .82, .86, .8, .82, .93, .88, .91, .91, .89, .9]
   async function load() {
-    await Promise.all(["pantry", "friends", "night", "logo"].map(async (key) => {
+    await Promise.all(["pantry", "friends", "night", "logo", "midnight"].map(async (key) => {
       const img = new Image()
       img.src = window.moonArt?.[key] ?? "art/" + key + ".png"
       await img.decode()
@@ -81,13 +81,88 @@ const Art = (() => {
       bead(0, 0, 5, "#b6ebf5")
     }
   }
+  function braid(c, links) {
+    c.lineCap = "round"
+    c.lineJoin = "round"
+    const stroke = (path, width, color) => {
+      c.lineWidth = width
+      c.strokeStyle = color
+      c.stroke(path)
+    }
+    c.translate(50, 50)
+    const rope = new Path2D("M0 0 H52")
+    for (const joined of links) {
+      if (joined) {
+        for (const [w, color] of [[23, "#652b1f"], [18, "#d66a2b"], [13, "#f5ba5c"]]) stroke(rope, w, color)
+        for (let x = 10; x <= 48; x += 13) {
+          stroke(new Path2D("M" + x + " -8 l-7 16"), 4, "#ad501f")
+          stroke(new Path2D("M" + (x + 4) + " -6 l-5 10"), 4, "#fff2a4")
+        }
+      }
+      c.rotate(Math.PI / 2)
+    }
+    const knot = new Path2D("M-11 9 C-40 -1 -15 -32 3 -12 S31 5 12 15 S-7 7 -13 -4 Z")
+    for (const [w, color] of [[17, "#672a21"], [12, "#ca4b27"], [7, "#f78841"], [2.5, "#ffe89b"]]) stroke(knot, w, color)
+  }
+  function ice(c, links, variant) {
+    const tint = c.createLinearGradient(0, 0, 38, 100)
+    tint.addColorStop(0, "#e5ffff91")
+    tint.addColorStop(.55, "#2ab7f586")
+    tint.addColorStop(1, "#4381e898")
+    c.fillStyle = tint
+    c.fillRect(0, 0, 100, 100)
+    c.translate(50, 50)
+    for (const joined of links) {
+      c.fillStyle = joined ? "#cbfcff7a" : "#056398"
+      c.fillRect(joined ? 49 : 44, -50, joined ? 1 : 6, 100)
+      if (!joined) {
+        c.fillStyle = "#d5ffff"
+        c.fill(new Path2D("M47 -49 L47 49 L35 32 L41 -22 L31 -40Z"))
+      }
+      c.rotate(Math.PI / 2)
+    }
+    if (variant % 2) c.scale(-1, 1)
+    if (variant % 3 === 1) c.rotate(Math.PI)
+    c.fillStyle = "#e1ffff9e"
+    c.fill(new Path2D("M-48 -10 L-24 -48 H-1 L-44 22 Z M-32 26 L5 -42 H13Z M22 -13 L44 -36 L38 31Z"))
+    c.lineWidth = 2.3
+    c.strokeStyle = "#fff"
+    c.stroke(new Path2D("M-45 -29 L-22 -18 L-8 -23 M-22 -18 L-13 -4 M10 45 L12 26 L27 15 L29 4 M12 26 L3 19"))
+    c.fillStyle = "#fff"
+    c.fill(new Path2D("M21 -40 Q22 -26 36 -25 Q22 -24 21 -10 Q20 -24 6 -25 Q20 -26 21 -40Z"))
+  }
+  function connected(id, links, size = 164, variant = 0) {
+    const canvas = document.createElement("canvas")
+    canvas.height = canvas.width = size
+    const c = canvas.getContext("2d")
+    c.scale(size / 100, size / 100)
+    if (id === 21) braid(c, links)
+    else ice(c, links, variant)
+    canvas.setAttribute("aria-hidden", "true")
+    return canvas
+  }
+  const midnight = {
+    22: [1040, 530, 468, 460], 23: [540, 540, 442, 445], 24: [15, 540, 486, 448],
+    25: [30, 38, 462, 451], 26: [542, 5, 441, 490], 27: [1036, 18, 474, 486],
+  }
   function sprite(id, size = 164, overlay = false) {
+    if (id === 21) return connected(21, [true, true, true, true], size)
     const canvas = document.createElement("canvas")
     canvas.width = size
     canvas.height = size
     const c = canvas.getContext("2d")
     if (id === 19 || id === 20) {
       coating(c, id, size, overlay)
+      canvas.setAttribute("aria-hidden", "true")
+      return canvas
+    }
+    if (id >= 22) {
+      const [x, y, w, h] = midnight[id === 28 ? 27 : id]
+      const s = (overlay ? 1 : .95) * size / Math.max(w, h)
+      c.imageSmoothingQuality = "high"
+      c.translate(size / 2, size / 2)
+      if (id === 28) c.rotate(-Math.PI / 2)
+      c.drawImage(photos.midnight, x, y, w, h, -w * s / 2, -h * s / 2, w * s, h * s)
       canvas.setAttribute("aria-hidden", "true")
       return canvas
     }
@@ -182,5 +257,5 @@ const Art = (() => {
     layer(7, deep + "88", 2)
     ctx.restore()
   }
-  return { load, sprite, frame }
+  return { load, sprite, connected, frame }
 })()

@@ -222,7 +222,7 @@ async function trials() {
   const p = await page(390, 844, { reducedMotion: "no-preference" })
   await load(p)
   const lesson = p.locator('#sheet[open][data-kind="lesson"]')
-  const save = () => p.evaluate(() => JSON.parse(localStorage.getItem("moon-match.v3")))
+  const save = () => p.evaluate(() => JSON.parse(localStorage.getItem("moon-match.v4")))
   const discover = async () => {
     await p.click(pos(17))
     await p.click(pos(24))
@@ -319,10 +319,130 @@ async function trials() {
     if (idx < 8) await p.getByText("下一关", { exact: true }).click()
   }
   await p.getByText("查看关卡", { exact: true }).click()
-  assert.equal(await p.locator(".card").count(), 9)
-  assert.ok((await save()).stars.slice(6).every(Boolean))
+  assert.equal(await p.locator(".card").count(), 14)
+  assert.ok((await save()).stars.slice(6, 9).every(Boolean))
   await p.close()
   console.log("首次与重播、教学开关、试烤通关和双层拆解后续玩通过")
+}
+async function midnight() {
+  const p = await page(390, 844)
+  await load(p)
+  for (let idx = 9; idx < 14; idx++) {
+    if (idx === 9) await select(p, idx)
+    else {
+      await p.getByText("下一关", { exact: true }).click()
+      await ready(p)
+    }
+    let g = await state(p)
+    assert.equal(g.level, idx)
+    await p.mouse.move(0, 0)
+    await shot(p, "midnight-" + idx)
+    if (idx === 11) {
+      await p.click(pos(17), { force: true })
+      await p.waitForSelector("#coach")
+      assert.equal(await p.innerText(".cookie-box b"), "还差 3 次")
+      assert.equal(await p.locator(".cell.contact").count(), 10)
+      assert.match(await p.innerText("#coach"), /神秘礼盒/)
+      assert.equal(await p.locator('.grid [data-cover="6"] canvas:visible').count(), 0)
+      assert.ok((await p.getAttribute(pos(17), "aria-label")).startsWith("3行4列 曲奇盒"))
+      await shot(p, "midnight-tin")
+    }
+    while (g.status === "playing") {
+      const expected = await p.evaluate(() => {
+        const h = Bakery.hint(Game.state)
+        const result = Bakery.play(Game.state, h).g
+        document.querySelector("#hint").click()
+        document.querySelector("#hint").click()
+        document.querySelector('[data-pos="' + h.a + '"]').click()
+        document.querySelector('[data-pos="' + h.b + '"]').click()
+        return result
+      })
+      await ready(p)
+      assert.equal(expected.used, g.used + 1)
+      g = await state(p)
+      assert.deepEqual(g, expected)
+      const covers = await p.locator(".grid [data-cover]").evaluateAll((nodes) =>
+        nodes.map((n) => [+n.dataset.pos, +n.dataset.cover]))
+      assert.deepEqual(covers, g.cover.flatMap((d, i) => d ? [[i, d]] : []))
+      if (idx === 11) {
+        assert.equal(await p.locator(".grid .cookie-box").count(), g.got[23] < 3 ? 1 : 0)
+        if (g.used === 1) {
+          assert.equal(await p.innerText(".cookie-box b"), "还差 2 次")
+          await shot(p, "midnight-drop-11")
+          await p.reload()
+          await ready(p)
+          await p.getByText("接着烤", { exact: true }).click()
+          assert.deepEqual(await state(p), g)
+          assert.equal(await p.innerText(".cookie-box b"), "还差 2 次")
+        }
+      }
+      if (idx === 12) {
+        const remaining = g.cover.filter((d) => d === 7).length
+        assert.equal(await p.innerText("#goal24 b"), String(remaining || "✓"))
+      }
+    }
+    assert.equal(g.status, "won")
+    console.log("深夜特训", idx - 8, g.used)
+  }
+  await p.close()
+}
+async function lucky() {
+  const p = await page(390, 844)
+  await p.addInitScript(() => {
+    window.tones = []
+    const start = OscillatorNode.prototype.start
+    OscillatorNode.prototype.start = function (...args) {
+      window.tones.push(this.type)
+      return start.apply(this, args)
+    }
+    window.effects = []
+    new MutationObserver((events) => {
+      for (const event of events) for (const node of event.addedNodes) {
+        if (node.className) window.effects.push(node.className)
+      }
+    }).observe(document, { childList: true, subtree: true })
+  })
+  await load(p)
+  for (const [idx, id] of [[9, 27], [10, 26], [11, 25], [12, 28]]) {
+    await select(p, idx)
+    const h = await p.evaluate(() => Bakery.hint(Game.state))
+    await p.click(pos(h.a))
+    await p.click(pos(h.b))
+    await stable(p)
+    assert.equal(await p.getAttribute("#sheet", "data-lesson"), String(id))
+    await ready(p)
+    const g = await state(p)
+    const i = g.tiles.indexOf(id)
+    assert.ok(i >= 0)
+    await p.emulateMedia({ reducedMotion: "no-preference" })
+    await p.evaluate(() => {
+      window.tones.length = 0
+      window.effects.length = 0
+    })
+    await p.click(pos(i))
+    if (id !== 26) await p.click(pos(id === 25 ? i - 1 : i))
+    await ready(p)
+    const played = await p.evaluate(() => ({ sounds: window.tones, effects: window.effects }))
+    assert.equal((await state(p)).used, g.used + 1)
+    assert.ok(played.sounds.length > 3)
+    if (id === 26) {
+      assert.ok(played.effects.includes("kernel"))
+      assert.ok(played.effects.includes("shard"))
+      assert.ok(played.sounds.includes("sawtooth"))
+    } else if (id === 25) assert.ok(played.effects.includes("moonray"))
+    else assert.ok(played.effects.includes("cell"))
+    await p.emulateMedia({ reducedMotion: "reduce" })
+  }
+  await select(p, 12)
+  await p.click("#sound")
+  await p.evaluate(() => { window.tones.length = 0 })
+  await p.click(pos(1))
+  await p.click(pos(2))
+  await ready(p)
+  assert.equal(await p.locator('.grid [data-cover="7"]').count(), 5)
+  assert.equal(await p.evaluate(() => window.tones.length), 0)
+  console.log("四种掉落、单击爆米花、碎冰、月光射线、滚刀、静音与面团发酵通过")
+  await p.close()
 }
 async function mobile() {
   const p = await page(390, 844, { hasTouch: true, isMobile: true, reducedMotion: "no-preference" })
@@ -522,12 +642,12 @@ async function continuation() {
   assert.equal((await state(p)).used, 0)
   await p.click("#levels")
   assert.equal(await p.locator(".gold").count(), 3)
-  await p.evaluate(() => localStorage.setItem("moon-match.v3", "unreadable"))
+  await p.evaluate(() => localStorage.setItem("moon-match.v4", "unreadable"))
   await p.reload()
   await ready(p)
   assert.match(await p.innerText("#saveWarning"), /保留原记录/)
   await p.click("#sound")
-  assert.equal(await p.evaluate(() => localStorage.getItem("moon-match.v3")), "unreadable")
+  assert.equal(await p.evaluate(() => localStorage.getItem("moon-match.v4")), "unreadable")
   console.log("旧档、动画中刷新、续烤双份、工具、重开和损坏存档通过")
   await p.close()
 }
@@ -687,7 +807,7 @@ async function ai() {
   await p.close()
 }
 try {
-  await Promise.all([walkthrough(), mobile(), responsive(), ai(), extraTime(), continuation(), guidance(), trials()])
+  await Promise.all([walkthrough(), mobile(), responsive(), ai(), extraTime(), continuation(), guidance(), trials(), midnight(), lucky()])
   assert.deepEqual(errors, [])
   console.log("浏览器验收通过")
 } catch (e) {

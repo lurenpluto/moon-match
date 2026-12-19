@@ -8,6 +8,7 @@ const BakerTips = ((B) => {
     8: ["直线五连", "收走数量最多的一种食材", [0, 1, 2, 3, 4]],
     9: ["田字四消", "优先取走最多三份订单食材", [0, 1, 7, 8]],
   }
+  const effectOf = (id) => id === 27 ? "切开一整行" : id === 28 ? "切开一整列" : equipment[B.kind(id)][1]
   function direction(a, b) {
     return B.row(a) === B.row(b) ? a < b ? "右" : "左" : a < b ? "下" : "上"
   }
@@ -42,7 +43,8 @@ const BakerTips = ((B) => {
     if (B.power(x) || B.power(y)) {
       const id = B.power(x) ? x : y
       const other = id === x ? y : x
-      const what = combo ? combination(x, y) : id === 8 ? "收走所有" + B.names[other] : equipment[id][1]
+      const what = combo ? combination(B.kind(x), B.kind(y)) :
+        B.kind(id) === 8 ? "收走所有" + B.names[other] : effectOf(id)
       const otherName = B.names[i === a ? y : x]
       const text = stage === "guide" ? "高亮格会被设备扫到。" :
         selected ? "点这格交换，" : "和" + direction(i, i === a ? b : a) + "边的" + otherName + "交换，"
@@ -87,7 +89,19 @@ const BakerTips = ((B) => {
     const id = g.tiles[i]
     if (g.cover?.[i]) {
       const layer = g.cover[i]
-      const area = B.cells.filter((j) => B.adjacent(i, j) && B.levels[g.level].live[j] && !g.cover[j])
+      const level = B.levels[g.level]
+      const border = layer === B.TIN ? level.tin : [i]
+      const area = B.cells.filter((j) => level.live[j] && !g.cover[j] && border.some((k) => B.adjacent(k, j)))
+      if (layer >= B.ROPE) {
+        const symbol = B.coating(layer), badge = B.names[symbol]
+        if (layer === B.TIN) return { area, symbol, badge: "神秘礼盒", label: "整盒共享进度", value: "还差 " + (level.knocks - g.got[23]) + " 次",
+          text: "沿任一边消除或用设备直击。每轮算一次，连消还能再敲一次。" }
+        if (layer === B.DOUGH) return { area, symbol, badge, label: "发酵上限", value: B.remaining(level, 24, g.got, g.cover) + " / " + level.cap,
+          text: "在旁边消除就能赶走它。整手没碰到任何面团，它们会多粘一格。" }
+        return { area, symbol, badge, label: layer === B.ROPE ? "剪断绳结" : "敲碎薄冰", value: "解开食材",
+          text: layer === B.ROPE ? "在绳结旁消除或用设备剪断。失去所有连接的小结会自己松开。" :
+            "在薄冰边缘紧挨着消除，或让设备扫过。冰碎后再消除这枚食材。" }
+      }
       return { badge: layer === 3 ? "双层覆盖" : B.names[18 + layer], area,
         text: layer === 3 ? "先震落面粉霜，再震断糖丝。上下左右消除或用设备扫过，每轮拆一层。" :
           "这枚暂时不能移动。在它上下左右消除一次，或让设备扫过，就能解开。",
@@ -125,10 +139,11 @@ const BakerTips = ((B) => {
       const combo = actions.find(({ b }) => B.power(g.tiles[b]))
       if (combo) return describe(g, i, combo, B.play(g, combo).frames[0], "", false)
       const action = { a: i }, frame = B.play(g, action).frames[0]
-      const [label, effect, pattern] = equipment[id]
+      const effect = effectOf(id)
+      const [label, , pattern] = equipment[id] || ["幸运掉落"]
       return { action, badge: "特殊棋", area: frame.hit, pattern, label,
-        text: (selected === i ? "再点一次，" : "连点两次，") + effect + "。" +
-          (id === 8 ? "和食材交换就能选种类。" : "也能与邻格交换。"),
+        text: (id === 26 ? "点一下，" : selected === i ? "再点一次，" : "连点两次，") + effect + "。" +
+          (B.kind(id) === 8 ? "和食材交换就能选种类。" : "也能与邻格交换。"),
         value: bake(g, frame) || "首轮 " + frame.hit.length + " 格", symbol: frame.count ? 10 : id }
     }
     const tries = actions.map((action) => ({ action, frame: B.play(g, action).frames[0] }))
@@ -163,9 +178,11 @@ const BakerTips = ((B) => {
   function explain(g, i, context) {
     const info = advice(g, i, context)
     if (g.cover && info?.action) {
-      const cracks = B.play(g, info.action)?.frames[0].cracks
+      const result = B.play(g, info.action)
+      const cracks = result?.frames[0].cracks
+      if (result?.frames.at(-1).rise) info.text += " 这手结束后面团会多一格。"
       if (cracks?.length) {
-        info.text += " 可震掉 " + cracks.length + " 层覆盖。"
+        info.text += cracks[0].layer === B.TIN ? " 能敲盒子一次。" : " 能解开 " + cracks.length + " 处覆盖。"
         info.breaks = cracks.map((c) => c.i)
       }
     }

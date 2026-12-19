@@ -255,6 +255,37 @@ input[type=checkbox]{width:22px;height:22px;accent-color:#37a76d}
 [data-cover="3"]::after{content:"2";position:absolute;right:0;bottom:0;font-size:clamp(10px,calc(2.8*var(--u)),18px);font-weight:900;color:white;background:#527fb8;box-shadow:inset 0 0 0 1.5px #fff6da,0 1px 2px #73412a;border-radius:50%;width:1.44em;line-height:1.44;text-align:center}
 .cell.contact{background:#ffe58c78;outline:2px dashed #fff9ca;outline-offset:-3px}
 .shock{position:absolute;width:14.285714%;aspect-ratio:1;border:3px solid #fff7cf;box-shadow:0 0 12px 3px #ffc65e,inset 0 0 9px #fffda3;border-radius:50%}
+[data-cover="4"],[data-cover="5"]{border-radius:0;box-shadow:none}
+[data-cover="4"]{background:#ffc46d22}
+[data-cover="5"]{background:#7be9ff80}
+[data-cover="5"] canvas.shell{filter:none}
+[data-cover="5"]>canvas:first-child{opacity:.93;scale:.88}
+[data-cover="6"]{background:transparent;box-shadow:none}
+[data-cover="6"]>canvas:first-child{visibility:hidden}
+[data-cover="7"]{background:radial-gradient(#ffcd71,#c0643e6e);box-shadow:inset 0 0 0 2px #ffc883}
+[data-cover="7"]>canvas:first-child{opacity:.17}
+.cell[data-cover="7"] .shell{animation:breathe 2.1s ease-in-out infinite}
+.cookie-box{position:absolute;z-index:2;pointer-events:none;filter:drop-shadow(0 3px 2px #6522118c);container-type:inline-size}
+.cookie-box .lid{position:absolute;inset:-1%}
+.cookie-box canvas{width:100%;height:100%}
+.cookie-box b{position:absolute;bottom:7%;right:7%;font-size:10cqw;line-height:1.35;border-radius:12px;padding:0 .55em;color:#fffce6;background:#70302a;border:1.5px solid #ffe99a;box-shadow:0 2px #a4312c}
+.unlocked .cookie-box{animation:dust .54s 1.26s forwards}
+.unlocked [data-cover="6"]{animation:unbox .1s 1.53s forwards}
+.unlocked [data-cover="6"] canvas{animation:unbox .1s 1.53s forwards}
+@keyframes unbox{to{visibility:visible;background:transparent}}
+.bit.risen{background:#ffe1a6}
+.cell[data-type="27"]::after,.cell[data-type="28"]::after{content:"↔";display:grid;place-items:center;position:absolute;right:0;bottom:2%;color:#fff8d3;background:#bb3c28;border-radius:30%;width:42%;height:38%;font:bold calc(3.3*var(--u))/1 system-ui;box-shadow:0 0 0 1px #fff5c5}
+.cell[data-type="28"]::after{rotate:90deg}
+.cell[data-type="25"]{background:radial-gradient(#f9fcff,#e3d4ff70 56%,transparent 72%)}
+.cell:is([data-type="25"],[data-type="26"],[data-type="27"],[data-type="28"]) canvas{filter:drop-shadow(0 0 3px #fff4bb) drop-shadow(0 2px 1px #4b1d69a3)}
+.spray{position:absolute;width:14.285714%;height:14.285714%;pointer-events:none}
+.spray i{position:absolute;inset:0}
+.spray .moonray{top:47%;left:50%;height:6%;transform-origin:left center;background:white;box-shadow:0 0 2px 1px #fff,0 0 7px 2px #a888ff,0 0 14px 4px #abe7ff;border-radius:100%}
+.spray .moonray::after{content:"";position:absolute;right:-5px;top:50%;translate:0 -50%;width:14px;aspect-ratio:1;background:#fff;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%)}
+.spray .shard{filter:drop-shadow(0 1px 2px #09548c)}
+.spray .kernel::after,.spray .shard::after{content:"";position:absolute;inset:35%}
+.spray .kernel::after{background:radial-gradient(#ffe395 7%,#fffad8 55%,#eca441);border-radius:54% 47% 48% 65%;box-shadow:0 2px 1px #b76328}
+.spray .shard::after{inset:30% 38%;clip-path:polygon(42% 0,100% 55%,23% 100%,0 25%);background:linear-gradient(130deg,#fff 45%,#6fd0ff 50%,#e3ffff);border:1px solid #4798cd}
 .extra-title{grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:10px;color:#a54c23;padding:6px 0 0}
 .extra-title::before,.extra-title::after{content:"";flex:1;border-top:2px dashed #d89757}
 .guidebook{padding-bottom:13px;border-bottom:2px dashed #ecb572}
@@ -270,7 +301,7 @@ input[type=checkbox]{width:22px;height:22px;accent-color:#37a76d}
 .bit{position:absolute;display:block;width:14.285714%;height:14.285714%;border-radius:25%}
 .bit:nth-child(odd){background-color:#efffc62b}
 .bit canvas{width:100%}
-.bit:not(.lit,.baked,[data-cover]) canvas{opacity:.31;scale:.83}
+.bit:not(.lit,.baked,.risen,[data-cover]) canvas{opacity:.31;scale:.83}
 .bit.lit{box-shadow:inset 0 0 0 1px #fff4a0;background:#ffe694;animation:poplit .5s var(--pop,1s) ease-out}
 .bit.jammed{background:#ff7883;box-shadow:inset 0 -4px #d5495c}
 .bit.baked{scale:1.55;animation:deliver .36s 1.3s backwards;filter:drop-shadow(0 2px 2px #682f1c77)}

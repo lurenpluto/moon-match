@@ -8,7 +8,21 @@ const BakerySave = ((B) => {
   const expand = (v) => B.levels.map((_, i) => v[i] ?? 0)
   function validCover(g, lv) {
     if (!lv.cover) return g.cover === undefined
-    if (!Array.isArray(g.cover) || g.cover.length !== B.cells.length || !g.cover.every((d, i) =>
+    if (!Array.isArray(g.cover) || g.cover.length !== B.cells.length) return false
+    if (lv.midnight) {
+      if (!g.cover.every((d, i) => d === 0 || (d === lv.cover[i] || d === B.DOUGH && lv.dough) &&
+        B.food(g.tiles[i]) && !g.jam.includes(i))) return false
+      const left = (d) => g.cover.filter((layer) => layer === d).length
+      if (lv.tin && (g.got[23] > lv.knocks || left(B.TIN) !== (g.got[23] < lv.knocks ? lv.tin.length : 0))) return false
+      if (lv.rope && g.got[21] + left(B.ROPE) !== lv.rope.length) return false
+      if (lv.ice && g.got[22] + left(B.ICE) !== lv.ice.length) return false
+      if (lv.dough) {
+        const grown = left(B.DOUGH) + g.got[24] - lv.dough.length
+        if (left(B.DOUGH) > lv.cap || grown < 0 || grown > g.used) return false
+      }
+      return true
+    }
+    if (!g.cover.every((d, i) =>
       [0, 1, 2, 3].includes(d) && (d === 0 || (d === lv.cover[i] || d === 1 && lv.cover[i] === 3) &&
         B.food(g.tiles[i]) && !g.jam.includes(i)))) return false
     return [1, 2].every((layer) => {
@@ -22,7 +36,7 @@ const BakerySave = ((B) => {
     if (
       !count(g.seed) || g.seed > 0xffffffff || !count(g.used) || !count(g.steps) || !count(g.score) ||
       ![0, 1].includes(g.pin) || ![0, 1].includes(g.fold) ||
-      !Array.isArray(g.got) || g.got.length !== (lv.cover ? 21 : 12) || !g.got.every(count) ||
+      !Array.isArray(g.got) || g.got.length !== (lv.midnight ? 25 : lv.cover ? 21 : 12) || !g.got.every(count) ||
       !Array.isArray(g.tiles) || g.tiles.length !== 49 ||
       !g.tiles.every((id, i) => lv.live[i] ? B.food(id) || B.power(id) : id === -1) ||
       !Array.isArray(g.jam) || !g.jam.every((i) => count(i) && lv.live[i]) ||
@@ -32,13 +46,13 @@ const BakerySave = ((B) => {
       (!g.slow && g.steps + g.used !== lv.steps) || (g.slow && ![0, lv.steps].includes(g.steps))
     ) return false
     if (!validCover(g, lv)) return false
-    const won = Object.entries(lv.goals).every(([k, need]) => g.got[k] >= need)
+    const won = B.complete(g)
     const status = won ? "won" : !g.slow && !g.steps ? "lost" : "playing"
     return g.status === status && !B.matches(g.tiles, g.cover).length && B.turns(g).length > 0
   }
 
   function fresh() {
-    return { version: 3, stars: expand([]), seen: [], lessons: true, sound: true, custom: null, game: B.start() }
+    return { version: 4, stars: expand([]), seen: [], lessons: true, sound: true, custom: null, game: B.start() }
   }
   function migrate(old) {
     if (!old || old.version !== undefined || !level(old.level) || old.level >= 6 || typeof old.slow !== "boolean" ||
@@ -52,25 +66,27 @@ const BakerySave = ((B) => {
   }
   function decode(raw, version) {
     const s = JSON.parse(raw)
-    if (!s || s.version !== version || !stars(s.stars, version === 2 ? 6 : B.levels.length) ||
-      typeof s.sound !== "boolean" || !recipe(s.custom) || !validGame(s.game)) throw Error("invalid save")
-    if (version === 2 && s.game.level < 6) {
+    const size = version === 2 ? 6 : version === 3 ? 9 : B.levels.length
+    if (!s || s.version !== version || !stars(s.stars, size) || typeof s.sound !== "boolean" ||
+      !recipe(s.custom) || !validGame(s.game) || s.game.level >= size) throw Error("invalid save")
+    if (version === 2) {
       return { ...fresh(), stars: expand(s.stars), game: s.game, sound: s.sound, custom: s.custom }
     }
-    if (version !== 3 || typeof s.lessons !== "boolean" || !Array.isArray(s.seen) ||
+    if (typeof s.lessons !== "boolean" || !Array.isArray(s.seen) ||
       !s.seen.every((id) => typeof id === "string")) throw Error("invalid discoveries")
-    return s
+    return { ...s, version: 4, stars: expand(s.stars) }
   }
   function open(owner, storage) {
     const suffix = owner ? ".account." + encodeURIComponent(owner) : ""
-    const key = "moon-match.v3" + suffix
+    const key = "moon-match.v4" + suffix
     let raw, data, legacy, warning = ""
     try {
       raw = storage.getItem(key)
-      if (raw !== null) data = decode(raw, 3)
-      else {
-        const previous = storage.getItem("moon-match.v2" + suffix)
-        if (previous !== null) data = decode(previous, 2)
+      if (raw !== null) data = decode(raw, 4)
+      for (const version of [3, 2]) {
+        if (data) break
+        const previous = storage.getItem("moon-match.v" + version + suffix)
+        if (previous !== null) data = decode(previous, version)
       }
       if (!data) {
         const old = storage.getItem("moon-match.v1")

@@ -4,7 +4,7 @@ process.chdir(fileURLToPath(new URL("../", import.meta.url)))
 const read = (name) => readFileSync("web/" + name, "utf8")
 const data = (file) => "data:image/png;base64," + readFileSync("web/" + file).toString("base64")
 const assets = Object.fromEntries(
-  ["pantry", "friends", "logo", "night"].map((key) => [key, data("art/" + key + ".png")]),
+  ["pantry", "friends", "logo", "night", "midnight"].map((key) => [key, data("art/" + key + ".png")]),
 )
 const css = read("game.css")
 const boot = "window.moonArt=" + JSON.stringify(assets) +

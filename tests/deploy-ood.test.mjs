@@ -412,6 +412,7 @@ test("验收当前消消乐首页、脚本、SDK、样式和五张图片，拒�
     "/art/night.png",
     "/art/pantry.png",
     "/art/friends.png",
+    "/art/midnight.png",
   ]
   const assets = new Map()
   for (const path of paths) {

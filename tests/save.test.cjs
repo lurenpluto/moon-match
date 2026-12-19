@@ -11,7 +11,7 @@ function memory() {
   }
 }
 
-test("九关每步从存档恢复，提示不消耗步数，下一手掉落、连消和订单一致", () => {
+test("每关每步从存档恢复，提示不消耗步数，下一手掉落、连消和订单一致", () => {
   const storage = memory()
   const store = Save.open(null, storage)
   for (let i = 0; i < B.levels.length; i++) {
@@ -71,7 +71,7 @@ test("首版记录保留，访客迁移一次，账号可选择是否带回，�
   const guest = Save.open(null, storage)
   const alice = Save.open("alice", storage), bob = Save.open("bob", storage)
   assert.deepEqual(guest.data.game, B.start(4, true, B.recipes[2]))
-  assert.deepEqual(guest.data.stars, [...JSON.parse(old).stars, 0, 0, 0])
+  assert.deepEqual(guest.data.stars, [...JSON.parse(old).stars, ...Array(B.levels.length - 6).fill(0)])
   assert.equal(guest.data.sound, false)
   assert.deepEqual(alice.legacy, guest.data)
   assert.equal(alice.data.custom, null)
@@ -94,7 +94,7 @@ test("0.1.2 存档按原身份接续，星级、订单和下一手保留，教�
   const start = Save.open("alice", storage)
   assert.equal(start.warning, "")
   assert.deepEqual(start.data, {
-    ...profile, version: 3, stars: [...profile.stars, 0, 0, 0], seen: [], lessons: true,
+    ...profile, version: 4, stars: [...profile.stars, ...Array(B.levels.length - 6).fill(0)], seen: [], lessons: true,
   })
   assert.equal(start.write({ ...start.data, seen: ["6"], lessons: false }), "")
   const loaded = Save.open("alice", storage).data
@@ -131,22 +131,22 @@ test("坏档、未知版本与不稳定的棋盘只提示不覆盖", () => {
   const base = Save.open(null, storage).data
   const raw = (extra) => JSON.stringify({ ...base, game: { ...base.game, ...extra } })
   for (const bad of [
-    "{", "null", JSON.stringify({ ...base, version: 4 }), raw({ tiles: Array(49).fill(0) }),
+    "{", "null", JSON.stringify({ ...base, version: 5 }), raw({ tiles: Array(49).fill(0) }),
     raw({ tiles: B.start(2).tiles }), raw({ level: 8 }), raw({ seed: -7 }), raw({ used: 12 }),
     raw({ got: [3] }), raw({ status: "won" }), raw({ jam: [7, 7, 7], flavors: [1] }),
     raw({ pin: 5 }), raw({ recipe: { ...B.recipes[1], effect: "free" } }),
   ]) {
-    storage.setItem("moon-match.v3", bad)
+    storage.setItem("moon-match.v4", bad)
     const s = Save.open(null, storage)
     assert.ok(s.warning)
     assert.ok(s.write(base))
-    assert.equal(storage.getItem("moon-match.v3"), bad)
+    assert.equal(storage.getItem("moon-match.v4"), bad)
   }
   const old = memory()
   old.setItem("moon-match.v1", "{")
   assert.ok(Save.open(null, old).write(base))
   assert.equal(old.getItem("moon-match.v1"), "{")
-  assert.equal(old.getItem("moon-match.v3"), null)
+  assert.equal(old.getItem("moon-match.v4"), null)
 })
 
 test("存储不可用、写满和多标签页冲突都保留上次存档", () => {

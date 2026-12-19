@@ -9,6 +9,7 @@ const Game = (() => {
   let owner, store, best, custom, sound, audio, lastOrder, lessons, seen, queue = []
   const pieces = []
   const level = () => B.levels[g.level]
+  const orderName = (i) => B.levels[i].midnight ? "特训 " + (i - 8) : B.levels[i].cover ? "试烤 " + (i - 5) : "第 " + (i + 1) + " 关"
   const finished = () => g.status !== "playing"
   function warn(text) {
     const banner = $("#saveWarning")
@@ -16,9 +17,9 @@ const Game = (() => {
     banner.hidden = !text
   }
   function save() {
-    warn(store.write({ version: 3, stars: best, sound, custom, game: g, lessons, seen: [...seen] }))
+    warn(store.write({ version: 4, stars: best, sound, custom, game: g, lessons, seen: [...seen] }))
   }
-  function note(freq, time = .13, delay = 0, type = "sine") {
+  function note(freq, time = .13, delay = 0, type = "sine", end = freq * 1.035, volume = .085) {
     if (!sound || !window.AudioContext) return
     try {
       audio ??= new AudioContext()
@@ -27,9 +28,9 @@ const Game = (() => {
       const start = audio.currentTime + delay
       osc.type = type
       osc.frequency.setValueAtTime(freq, start)
-      osc.frequency.exponentialRampToValueAtTime(freq * 1.035, start + time)
+      osc.frequency.exponentialRampToValueAtTime(end, start + time)
       gain.gain.setValueAtTime(.001, start)
-      gain.gain.exponentialRampToValueAtTime(.085, start + .01)
+      gain.gain.exponentialRampToValueAtTime(volume, start + .01)
       gain.gain.exponentialRampToValueAtTime(.001, start + time)
       osc.connect(gain).connect(audio.destination)
       osc.start(start)
@@ -76,6 +77,10 @@ const Game = (() => {
       ? "选一个折法，同样的食材会一起消除"
       : !g.used && g.level === 0 && g.pin && g.fold
       ? "三消铺果酱 · " + (matchMedia("(hover:hover)").matches ? "悬停" : "长按") + "棋子看建议"
+      : level().tin && g.got[23] < level().knocks
+      ? "沿盒边消除 · 还差 " + (level().knocks - g.got[23]) + " 次开盖"
+      : level().dough && g.cover.some(Boolean)
+      ? "面团 " + g.cover.filter((d) => d === B.DOUGH).length + "/" + level().cap + " · 这手碰到就不会长"
       : g.cover?.some(Boolean)
       ? g.cover.includes(3) ? "两层覆盖 · 连消可以再震一层" : "在覆盖格的上下左右消除，震开食材"
       : g.jam.length
@@ -86,15 +91,15 @@ const Game = (() => {
     $("#tip").textContent = msg || text
     if (msg && !grid.querySelector(".direction,.guide")) tipTimer = setTimeout(() => tip(), 2400)
   }
-  function drawGoals(got, score) {
+  function drawGoals(got, score, cover = g.cover) {
     for (const [k, goal] of Object.entries(level().goals)) {
       const box = $("#goal" + k)
-      const left = Math.max(0, goal - got[k])
+      const left = B.remaining(level(), k, got, cover)
       if (box.lastChild.textContent !== (left ? String(left) : "✓")) lift(box)
       box.lastChild.textContent = left || "✓"
       box.classList.toggle("done", !left)
       box.setAttribute("aria-label", B.names[k] + "还需" + left)
-      box.title = B.names[k] + " " + Math.min(got[k], goal) + " / " + goal
+      box.title = +k === 24 ? "剩余面团 " + left : B.names[k] + " " + Math.min(got[k], goal) + " / " + goal
     }
     $("#score").textContent = score
     $("#bread").textContent = got[10]
@@ -107,7 +112,7 @@ const Game = (() => {
     node.replaceChildren(icon(id))
     node.setAttribute("aria-label", (B.row(i) + 1) + "行" + (B.col(i) + 1) + "列 " + B.names[id])
   }
-  function coverTile(node, layers) {
+  function coverTile(node, layers, cover, i) {
     node.querySelectorAll(".shell").forEach((c) => c.remove())
     if (!layers) {
       node.removeAttribute("data-cover")
@@ -116,19 +121,45 @@ const Game = (() => {
     }
     node.dataset.cover = layers
     node.setAttribute("aria-disabled", "true")
-    for (const bit of [1, 2]) {
-      if (!(layers & bit)) continue
-      const part = Art.sprite(18 + bit, 164, true)
+    const add = (part) => {
       part.className = "shell"
       node.append(part)
     }
+    if (layers === B.ROPE || layers === B.ICE) {
+      const links = [i + 1, i + 7, i - 1, i - 7].map((j) => B.adjacent(i, j) && cover[j] === layers)
+      add(Art.connected(B.coating(layers), links, 164, i))
+    } else if (layers === B.DOUGH) add(Art.sprite(24, 164, true))
+    else if (layers !== B.TIN) {
+      for (const bit of [1, 2]) if (layers & bit) add(Art.sprite(18 + bit, 164, true))
+    }
   }
-  function bind(i, layers) {
+  function cookieBox(tray, lv, hits) {
+    tray.querySelector(".cookie-box")?.remove()
+    if (!lv.tin || hits >= lv.knocks) return
+    const box = place(el("div", "cookie-box"), lv.tin[0])
+    box.style.width = new Set(lv.tin.map(B.col)).size * 100 / 7 + "%"
+    box.style.height = new Set(lv.tin.map(B.row)).size * 100 / 7 + "%"
+    const lid = el("div", "lid")
+    lid.append(Art.sprite(23, 320, true), el("b", "", "还差 " + (lv.knocks - hits) + " 次"))
+    box.append(lid)
+    box.setAttribute("aria-hidden", "true")
+    tray.append(box)
+  }
+  function bind(i, layers, cover) {
     const node = pieces[i]
-    coverTile(node, layers)
-    const what = layers === 3 ? "面粉霜和糖丝" : B.names[18 + layers]
-    node.setAttribute("aria-label", (B.row(i) + 1) + "行" + (B.col(i) + 1) + "列 " +
-      B.names[+node.dataset.type] + (layers ? "，" + what + "覆盖，消除上下左右的食材解开" : ""))
+    coverTile(node, layers, cover, i)
+    const what = layers === 3 ? "面粉霜和糖丝" : B.names[B.coating(layers)]
+    const text = layers === B.TIN ? "曲奇盒，消除盒子周围的食材开盖" :
+      B.names[+node.dataset.type] + (layers ? "，" + what + "覆盖，消除上下左右的食材解开" : "")
+    node.setAttribute("aria-label", (B.row(i) + 1) + "行" + (B.col(i) + 1) + "列 " + text)
+  }
+  function drawCover(cover, got) {
+    cover?.forEach((d, i) => {
+      const node = pieces[i]
+      if (!node) return
+      if (d === B.ROPE || d === B.ICE || +(node.dataset.cover || 0) !== d) bind(i, d, cover)
+    })
+    if (level().tin) cookieBox(grid, level(), got[23])
   }
   function blocked(i) {
     if (!g.cover?.[i]) return false
@@ -136,25 +167,31 @@ const Game = (() => {
     const node = pieces[i]
     inspect(node)
     coach.classList.add("held")
-    tip(g.cover[i] === 3 ? "先抖掉面粉霜，再震断糖丝" : "消除这格上下左右的食材来解开它")
-    tween(node, [{ rotate: "-4deg" }, { rotate: "4deg" }, { rotate: "0deg" }], 200)
+    tip(g.cover[i] === B.TIN ? "沿着曲奇盒的四边消除" :
+      g.cover[i] === 3 ? "先抖掉面粉霜，再震断糖丝" : "消除这格上下左右的食材来解开它")
+    tween(g.cover[i] === B.TIN ? $(".cookie-box") : node, [{ rotate: "-4deg" }, { rotate: "4deg" }, { rotate: "0deg" }], 200)
     return true
   }
-  async function release({ i, source, layer }) {
+  async function release({ i, source, layer }, f) {
+    if (reduced.matches) return
     const node = pieces[i]
-    const mask = +node.dataset.cover
-    if (!reduced.matches) {
-      const wave = place(el("span", "shock"), i)
-      $("#effects").append(wave)
-      const arc = tween(wave, [{ transform: delta(i, source) + " scale(.36)" },
-        { transform: "scale(1.1)", opacity: 1, offset: .56 },
-        { transform: "scale(1.5)", opacity: 0 }], 300)
-      const peel = tween(node.lastChild, [{ scale: 1 }, { scale: 1.18, offset: .52 },
+    const wave = place(el("span", "shock"), i)
+    $("#effects").append(wave)
+    const arc = tween(wave, [{ transform: delta(i, source) + " scale(.36)" },
+      { transform: "scale(1.1)", opacity: 1, offset: .56 },
+      { transform: "scale(1.5)", opacity: 0 }], 300)
+    let peel
+    if (layer === B.TIN) {
+      const opened = !f.cover[i]
+      peel = tween(grid.querySelector(".cookie-box"), [{ rotate: "-4deg" }, { rotate: "5deg", scale: 1.08 },
+        opened ? { rotate: "-14deg", scale: 1.45, opacity: 0 } : { rotate: "0deg" }], opened ? 380 : 250)
+    } else {
+      if (layer === B.ICE) scatter(i, "shard", 6)
+      peel = tween(node.lastChild, [{ scale: 1 }, { scale: 1.18, offset: .52 },
         { scale: 1.55, opacity: 0, rotate: layer === 1 ? "32deg" : "-15deg" }], 230, 75)
-      await Promise.all([arc, peel])
-      wave.remove()
     }
-    bind(i, mask - layer)
+    await Promise.all([arc, peel])
+    wave.remove()
     lift(node)
   }
   function drawTiles(tiles) {
@@ -199,14 +236,12 @@ const Game = (() => {
       grid.append(b)
     }
     drawTiles(g.tiles)
-    g.cover?.forEach((layers, i) => {
-      if (layers) bind(i, layers)
-    })
+    drawCover(g.cover, g.got)
     sauce(g.jam)
     $(".mascot").replaceChildren(icon(12 + level().guest, 320))
     $("#levelName").replaceChildren(
-      el("span", g.cover ? "" : "ordinal", g.cover ? "试烤 " : "第 "),
-      String(g.cover ? g.level - 5 : g.level + 1),
+      el("span", "ordinal", g.cover ? "" : "第 "),
+      g.cover ? orderName(g.level) : String(g.level + 1),
       el("span", "ordinal", g.cover ? "" : " 关"),
       " · " + level().name,
     )
@@ -285,7 +320,8 @@ const Game = (() => {
     if (!info) return
     for (const k of g.cover?.[i] ? info.area : info.breaks ?? []) pieces[k].classList.add("contact")
     const head = el("div", "coach-name")
-    head.append(icon(g.tiles[i], 100), el("strong", "", B.names[g.tiles[i]]), el("small", "", info.badge))
+    const id = g.cover?.[i] === B.TIN ? 23 : g.tiles[i]
+    head.append(icon(id, 100), el("strong", "", B.names[id]), el("small", "", info.badge))
     const formula = el("div", "formula")
     if (info.pattern) formula.append(diagram(info.pattern))
     formula.append(el("span", "", info.label), el("span", "yields", "➜"))
@@ -338,7 +374,8 @@ const Game = (() => {
       hint = B.hint(g)
       if (!hint) return
       for (const i of hint.area) pieces[i].classList.add("guide")
-      tip(hint.cracks ? "从亮处消除，能震开 " + hint.cracks + " 格覆盖" :
+      tip(hint.cracks && level().tin ? "从亮处消除，能敲一次盒盖" :
+        hint.cracks ? "从亮处消除，能震开 " + hint.cracks + " 格覆盖" :
         hint.rebake ? "消到亮起的果酱格，再点提示看走法" :
         g.jam.length ? "试试在这里重新铺酱，再点提示看走法" : "看看亮起的区域，再点提示看走法")
       return
@@ -358,7 +395,7 @@ const Game = (() => {
     grid.append(arrow)
     const way = BakerTips.direction(a, b)
     tip("第" + (B.row(a) + 1) + "行第" + (B.col(a) + 1) + "列的" + B.names[g.tiles[a]] +
-      "向" + way + "滑" + (hint.cracks ? "，震开覆盖" : hint.rebake ? "，复烤！" : ""))
+      "向" + way + "滑" + (hint.cracks ? level().tin ? "，敲盒盖" : "，震开覆盖" : hint.rebake ? "，复烤！" : ""))
   }
   function later() {
     clearTimeout(hintTimer)
@@ -432,7 +469,7 @@ const Game = (() => {
     c.clip()
     c.drawImage($("#frame"), 0, 0, size, size)
     for (const i of B.cells) {
-      if (pieces[i]) {
+      if (pieces[i] && pieces[i].dataset.cover !== String(B.TIN)) {
         for (const part of pieces[i].children) c.drawImage(
           part,
           size * .05 + cell * B.col(i),
@@ -441,6 +478,12 @@ const Game = (() => {
           cell,
         )
       }
+    }
+    const tin = grid.querySelector(".cookie-box canvas")
+    if (tin) {
+      const { left, top, width, height } = tin.getBoundingClientRect()
+      const origin = $(".tray").getBoundingClientRect(), scale = size / origin.width
+      c.drawImage(tin, (left - origin.left) * scale, (top - origin.top) * scale, width * scale, height * scale)
     }
     $(".tray").append(flap)
     note(330, .22)
@@ -453,17 +496,83 @@ const Game = (() => {
     ], 620)
     flap.remove()
   }
-  async function roll(at, vertical) {
+  function crackSound(layer) {
+    if (layer === B.ICE) {
+      for (const [i, hz] of [2637, 4186, 3322, 5274, 2349, 3951].entries()) {
+        note(hz, .08 + i * .014, i * .019, "triangle", hz * .83, .043)
+      }
+      note(650, .08, 0, "sawtooth", 120, .04)
+    } else if (layer === B.TIN) {
+      note(330, .2, 0, "triangle", 148)
+      note(990, .22, .045)
+    } else if (layer === B.DOUGH) note(560, .2, 0, "sine", 120)
+    else note(990, .18, .05)
+  }
+  function scatter(i, cls, count, holder = $("#effects")) {
+    if (reduced.matches) return
+    const node = place(el("div", "spray"), i)
+    holder.append(node)
+    for (let k = 0; k < count; k++) {
+      const part = el("i", cls)
+      node.append(part)
+      const rad = Math.PI * 2 * k / count
+      const x = 100 * Math.cos(rad), y = 76 * Math.sin(rad)
+      tween(part, [
+        { translate: "0 0", scale: .5 },
+        { translate: x * .65 + "% " + (y * .6 - 50) + "%", scale: 1.4, rotate: "130deg", opacity: 1, offset: .52 },
+        { translate: x + "% " + (y + 33) + "%", rotate: "290deg", opacity: 0 },
+      ], 390 + (k % 3) * 28)
+    }
+    setTimeout(() => node.remove(), 490)
+  }
+  async function moonlight({ i, targets }, holder, nodes) {
+    for (const [n, hz] of [659, 988, 1319, 1976].entries()) note(hz, .37, .07 * n, "sine", hz * 1.02, .05)
+    if (reduced.matches) return
+    const light = place(el("div", "spray"), i)
+    holder.append(light)
+    for (const j of targets) {
+      const dx = B.col(j) - B.col(i), dy = B.row(j) - B.row(i)
+      if (!dx && !dy) continue
+      const beam = el("i", "moonray")
+      beam.style.width = Math.hypot(dx, dy) * 100 + "%"
+      beam.style.rotate = Math.atan2(dy, dx) + "rad"
+      light.append(beam)
+      tween(beam, [{ scale: "0 1" }, { scale: "1 1", offset: .52 },
+        { scale: "1 1", opacity: 1, offset: .89 }, { opacity: 0 }], 510, j % 4 * 19)
+    }
+    await tween(nodes[i], [{ scale: 1 }, { scale: 1.45, filter: "brightness(1.6)" }, { scale: 1 }], 575)
+    light.remove()
+  }
+  async function pop(i, holder, nodes) {
+    await tween(nodes[i], [0, 15, -18, 21, -24, 0].map((angle, k) => ({
+      rotate: angle + "deg", scale: 1 + k * .08,
+    })), 260)
+    note(410, .19, 0, "triangle", 54, .21)
+    for (const [k, hz] of [910, 635, 1300].entries()) note(hz, .075, .035 * k, "sine", hz * .39)
+    scatter(i, "kernel", 10, holder)
+  }
+  async function activate(f, holder = $("#effects"), nodes = pieces) {
+    const effects = f.beams.map((beam) => moonlight(beam, holder, nodes))
+    for (const i of f.hit) {
+      if (f.before[i] === 26) effects.push(pop(i, holder, nodes))
+      if (f.before[i] === 27 || f.before[i] === 28) effects.push(roll(i, f.before[i] === 28, true, holder))
+    }
+    await Promise.all(effects)
+  }
+  async function roll(at, vertical, cutter = false, holder = $("#effects")) {
+    if (cutter) {
+      for (let k = 0; k < 7; k++) note(1120 - k * 45, .06, .048 * k, "triangle", 220, .06)
+    }
     if (reduced.matches) return
     const roller = place(el("div", "cell"), vertical ? B.col(at) : B.row(at) * 7)
-    roller.append(icon(6))
-    $("#effects").append(roller)
-    const angle = vertical ? 17 : 107
+    roller.append(icon(cutter ? vertical ? 28 : 27 : 6))
+    holder.append(roller)
+    const angle = cutter ? 0 : vertical ? 17 : 107
     const move = vertical ? "translateY" : "translateX"
-    note(245, .23, 0, "triangle")
+    if (!cutter) note(245, .23, 0, "triangle")
     await tween(roller, [{ transform: move + "(-35%) rotate(" + angle + "deg) scale(1.1)" }, {
       transform: move + "(640%) rotate(" + angle + "deg) scale(1.1)",
-    }], 330)
+    }], cutter ? 400 : 330)
     roller.remove()
   }
   async function animateTurn(result, action) {
@@ -481,15 +590,21 @@ const Game = (() => {
     let delivery
     for (const [index, f] of result.frames.entries()) {
       const batch = []
+      await activate(f)
       const rollers = f.hit.filter((i) => [6, 11].includes(f.before[i]))
       if (rollers.length) await Promise.all(rollers.map((i) => roll(i, f.before[i] === 11)))
       if (f.cracks.length) {
-        note(990, .18, .05)
-        batch.push(...f.cracks.map(release))
+        const layer = f.cracks[0].layer
+        crackSound(layer)
+        batch.push(...f.cracks.map((c) => release(c, f)))
         if (f.bun < 0 && !index) {
-          const sugar = f.cracks.filter((c) => c.layer === 1).length
-          const flour = f.cracks.length - sugar
-          tip([flour && "抖落 " + flour + " 层面粉霜", sugar && "震断 " + sugar + " 束糖丝"].filter(Boolean).join("，"))
+          if (layer === B.TIN) tip(!f.cover[f.cracks[0].i] ? "咔哒！曲奇盒打开啦" : "咚！还差 " + (level().knocks - f.got[23]) + " 次")
+          else if (layer >= B.ROPE) tip(B.names[B.coating(layer)] + " × " + f.cracks.length + " · 解开啦！")
+          else {
+            const sugar = f.cracks.filter((c) => c.layer === 1).length
+            const flour = f.cracks.length - sugar
+            tip([flour && "抖落 " + flour + " 层面粉霜", sugar && "震断 " + sugar + " 束糖丝"].filter(Boolean).join("，"))
+          }
         }
       }
       if (f.bun >= 0) {
@@ -497,8 +612,10 @@ const Game = (() => {
         tip(f.count === 2 ? "双份夹心，出炉啦！" : "复烤成功！夹心包出炉啦")
         note(785, .3)
         note(1175, .33, .13)
-      } else if (f.gifts.length) tip("做出了" + B.names[f.gifts[0][1]] + "！")
-      else if (index > 0) tip((index + 1) + " 连消 · 好香呀！")
+      } else if (f.gifts.length) {
+        const id = f.gifts[0][1]
+        tip((B.prizes.includes(id) ? "幸运掉落 · " : "做出了") + B.names[id] + "！")
+      } else if (index > 0) tip((index + 1) + " 连消 · 好香呀！")
       note([392, 494, 587, 659, 784, 988][Math.min(index, 5)], .22)
       for (const i of f.hit) {
         spark(i)
@@ -508,8 +625,9 @@ const Game = (() => {
       }
       await Promise.all(batch)
       if (!index) sauce(result.g.jam)
-      drawGoals(f.got, f.score)
+      drawGoals(f.got, f.score, f.cover)
       drawTiles(f.after)
+      if (f.cracks.length) drawCover(f.cover, f.got)
       const falling = []
       for (const i of B.cells) {
         if (f.after[i] < 0) continue
@@ -532,6 +650,14 @@ const Game = (() => {
         tip("换盘啦，继续烤！")
         drawTiles(result.g.tiles)
         lift(grid)
+      }
+      if (f.rise) {
+        const { i, source } = f.rise
+        drawCover(f.cover, f.got)
+        tip("噗！面团又长了一格")
+        note(198, .23, 0, "triangle", 385)
+        await tween(pieces[i].lastChild, [{ transform: delta(i, source), scale: .35 },
+          { transform: "none", scale: 1.18 }, { scale: 1 }], 320)
       }
     }
     await delivery
@@ -587,6 +713,7 @@ const Game = (() => {
     if (locked() || tool === "fold" || blocked(i)) return
     if (tool === "pin") return play({ a: i, tool })
     const prev = selected
+    const following = pieces[i].classList.contains("marked")
     clearMark()
     if (prev === i) {
       if (B.power(g.tiles[i])) return play({ a: i, b: i })
@@ -594,6 +721,7 @@ const Game = (() => {
       return
     }
     if (prev >= 0 && B.adjacent(prev, i)) return play({ a: prev, b: i })
+    if (g.tiles[i] === 26 && !following) return play({ a: i, b: i })
     selected = i
     pieces[i].classList.add("selected")
     note(520, .085)
@@ -714,17 +842,20 @@ const Game = (() => {
     const { a, b } = move
     const mouse = b == null && game.tiles[a] === 9
     const targets = frame.hit.filter((i) => i !== a)
+    const lv = B.levels[game.level], nodes = []
     let runner
     for (const i of B.cells) {
+      if (!lv.live[i]) continue
       const active = frame.hit.includes(i)
       const cell = place(el("span", "bit" + (active ? " lit" : "")), i)
       if (game.jam.includes(i)) cell.classList.add("jammed")
       const img = icon(frame.before[i], 88)
       cell.append(img)
       tray.append(cell)
+      nodes[i] = cell
       if (game.cover?.[i]) {
-        coverTile(cell, game.cover[i])
-        cell.classList.add("release")
+        coverTile(cell, game.cover[i], game.cover, i)
+        if (frame.cracks.some((c) => c.i === i)) cell.classList.add("release")
       }
       if (reduced.matches) continue
       if (b != null && (i === a || i === b)) {
@@ -743,11 +874,28 @@ const Game = (() => {
         { delay, duration: 340, fill: "forwards", easing: "ease-out" })
       cell.style.setProperty("--pop", delay + "ms")
     }
+    if (!reduced.matches && frame.hit.some((i) => B.prizes.includes(frame.before[i]))) {
+      setTimeout(() => {
+        if (sheet.open && tray.isConnected) activate(frame, tray, nodes)
+      }, 810)
+    }
+    if (lv.tin) {
+      cookieBox(tray, lv, game.got[23])
+      if (frame.got[23] === lv.knocks) tray.classList.add("unlocked")
+    }
+    if (frame.rise) {
+      const { i, source } = frame.rise
+      const bread = place(el("span", "bit risen"), i)
+      bread.append(icon(24))
+      tray.append(bread)
+      if (!reduced.matches) bread.animate([{ transform: delta(i, source), scale: 0 }, { scale: 1.2 }, { scale: 1 }],
+        { delay: 1250, duration: 450, fill: "backwards" })
+    }
     if (runner) {
       runner.animate([a, ...targets, a].map((i) => ({ transform: delta(a, i) })),
         { duration: 1400, delay: 300, easing: "linear" })
     }
-    for (const [at, id] of frame.count ? [[frame.bun, 10]] : frame.gifts) {
+    for (const [at, id] of lv.midnight ? [] : frame.count ? [[frame.bun, 10]] : frame.gifts) {
       const baked = place(el("span", "bit baked"), at)
       baked.append(icon(id, 120))
       tray.append(baked)
@@ -853,7 +1001,7 @@ const Game = (() => {
     return line
   }
   function settle(chime = true) {
-    const win = g.status === "won", final = g.level === B.levels.length - 1
+    const win = g.status === "won", final = g.level === 8 || g.level === B.levels.length - 1
     if (win && chime) [523, 659, 784, 1047].forEach((v, i) => note(v, .32, i * .11))
     const main = el("div", "result")
     main.append(icon(win && g.level === 5 ? 17 : level().guest + 12, 264))
@@ -870,7 +1018,7 @@ const Game = (() => {
         close()
       }, "action")
     const replay = btn("再烤一炉", () => begin(g.level, g.slow))
-    open(win ? (g.level === 5 ? "三个面包的秘密" : final ? "试烤成功！" : "订单完成！") : "烤箱歇一歇", [
+    open(win ? (g.level === 5 ? "三个面包的秘密" : final ? level().midnight ? "特训完成！" : "试烤成功！" : "订单完成！") : "烤箱歇一歇", [
       main,
       group(...(final && win ? [replay, next] : [btn("选关", selectLevel), replay, next])),
     ], "result")
@@ -883,6 +1031,7 @@ const Game = (() => {
     switcher.append(slow, "慢慢烤 · 不限步数")
     B.levels.forEach((v, i) => {
       if (i === 6) box.append(el("div", "extra-title", "糖霜挑战 · 三份试烤"))
+      if (i === 9) box.append(el("div", "extra-title", "深夜特训 · 幸运掉落"))
       const item = btn("", () => begin(i, slow.checked), "card" + (g.level === i ? " current" : ""))
       const tray = el("canvas")
       tray.width = tray.height = 230
@@ -890,7 +1039,7 @@ const Game = (() => {
       item.append(tray, el("span", "", v.name), stars(best[i]))
       item.setAttribute(
         "aria-label",
-        (v.cover ? "试烤 " + (i - 5) : "第 " + (i + 1) + " 关") + " " + v.name + " · " + v.shape + " · " + best[i] + " 星",
+        orderName(i) + " " + v.name + " · " + v.shape + " · " + best[i] + " 星",
       )
       box.append(item)
     })
@@ -923,6 +1072,7 @@ const Game = (() => {
       [18, "擀一行和折叠各有一次免费机会。左右或上下对折，镜像重合的同类食材会消除。"],
       [19, "糖丝会固定食材。消除上下左右的邻格，或用设备扫过，震断一层。斜角不算。"],
       [20, "面粉霜下面可能还有糖丝。一次连消的每一轮各能震掉一层，解开后再消才能收集。"],
+      [25, "深夜特训里，主动交换做出普通三消，有 20% 机会掉落糖晶球、爆米花或横竖滚刀。爆米花点一下就炸，拖动可以交换。"],
       [2, "第一次点提示看消除位置，再点一次看交换方向。果酱只留到下一次有效操作。"],
       [12, "每一手都会保存到本浏览器。想轻松玩就到「选关」勾选慢慢烤。"],
     ]
@@ -931,7 +1081,7 @@ const Game = (() => {
       catalogue(),
       ...items.map(([id, text]) => {
         const r = el("div", "rule")
-        if (B.power(id)) {
+        if (BakerTips.equipment[id]) {
           const sample = el("div", "sample")
           sample.append(diagram(BakerTips.equipment[id][2]), el("span", "yields", "➜"), icon(id))
           r.append(sample)
@@ -1101,12 +1251,13 @@ const Game = (() => {
     const targets = el("div", "progress")
     for (const [id, goal] of Object.entries(lv.goals)) {
       const pair = el("span")
-      pair.append(icon(+id), Math.min(game.got[id], goal) + "/" + goal)
-      pair.setAttribute("aria-label", B.names[id] + "已收集" + Math.min(game.got[id], goal) + "份，共需" + goal + "份")
+      const text = +id === 24 ? "剩 " + B.remaining(lv, id, game.got, game.cover) : Math.min(game.got[id], goal) + "/" + goal
+      pair.append(icon(+id), text)
+      pair.setAttribute("aria-label", B.names[id] + " " + text)
       targets.append(pair)
     }
     details.append(
-      el("strong", "", (lv.cover ? "试烤 " + (game.level - 5) : "第 " + (game.level + 1) + " 关") + " · " + lv.name),
+      el("strong", "", orderName(game.level) + " · " + lv.name),
       el("small", "", (game.slow ? "慢慢烤" : "还剩 " + game.steps + " 步") + " · " + game.score + " 分"),
     )
     card.append(icon(12 + lv.guest, 240), details, targets)

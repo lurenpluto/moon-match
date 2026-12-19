@@ -109,7 +109,7 @@ test("最后一步优先交单，失败不能偷走下一步，慢慢烤不限�
   g.got[0] = 6
   assert.equal(B.play(g, first).g.status, "won")
 })
-test("九关固定开局逐手复跑均能完成订单", () => {
+test("全部固定开局逐手复跑均能完成订单", () => {
   for (const [index, level] of B.levels.entries()) {
     let g = B.start(index)
     while (g.status === "playing") {
