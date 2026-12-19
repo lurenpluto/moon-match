@@ -2,7 +2,7 @@
   "schema_version": 1,
   "did": "did:bns:moon-match.lurenpluto",
   "name": "moon-match",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "owner": "did:bns:lurenpluto",
   "author": "did:bns:lurenpluto",
   "show_name": "月光消消乐",
@@ -12,14 +12,15 @@
   "service_config_tips": {
     "storage_quota_mib": 8,
     "buckets": {
-      "saves": { "kind": "data", "data_policy": "app_data", "versioning": false }
+      "saves": { "kind": "data", "data_policy": "app_data", "versioning": false },
+      "postcards": { "kind": "data", "data_policy": "temp", "versioning": false, "quota_mib": 3, "default_ttl_days": 7 }
     }
   },
   "presentation": {
     "title": { "zh-CN": "月光消消乐", "en": "Moon Bakery Match" },
     "summary": {
-      "zh-CN": "和奶油店长再烤一次，练习刚才错过的好棋。可请 BuckyOS AI 出题，也能离线挑战 20 个烤盘。",
-      "en": "Revisit a missed move with Chef Cream. Try a BuckyOS AI challenge or play 20 levels offline."
+      "zh-CN": "把好棋做成能玩的明信片，寄给同一 Zone 的朋友。和奶油店长练习复烤，离线挑战 20 个烤盘。",
+      "en": "Send a playable postcard to friends in your Zone, practice with Chef Cream or play 20 levels offline."
     },
     "description": {},
     "icons": {},

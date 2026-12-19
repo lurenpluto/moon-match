@@ -448,3 +448,40 @@ summary{cursor:pointer;font-size:15px;color:#863b23;font-weight:800}
 .favorites input{flex:1;min-width:0;background:#fffdf0;border:2px solid #dc9c54;border-radius:12px;padding:8px;color:#79391d;font:inherit}
 .favorites>button{display:grid;text-align:left;gap:3px;width:100%;margin-top:12px;padding:9px 14px;border-radius:14px}
 .favorites small{font-size:13px;font-weight:600}
+.activities{display:grid;grid-template-columns:1.25fr 1fr;gap:8px}
+.activities .practice-link,.post-link{display:flex;min-width:0;align-items:center;justify-content:center;gap:5px;padding:7px 3px;border-radius:17px;text-align:left}
+.activities .practice-link b{display:none}
+.post-link{border:2px solid #955438;background:linear-gradient(#fff9e9,#ffc99d);box-shadow:inset 0 2px #fff,0 3px #bd6f43;color:#993324}
+.activities img{width:clamp(34px,10vw,47px);filter:drop-shadow(0 3px 1px #81351238);flex:none}
+.activities strong{font-size:clamp(13px,3.8vw,16px);font-weight:900}
+.activities small{display:block;color:#8b4e31;font-size:clamp(11px,3.2vw,13px);margin-top:2px}
+.make-post{background:#fff5da;border:2px dashed #c2704e;border-radius:15px;min-height:42px;font:inherit;font-weight:800;color:#a0402c}
+.make-post::before{content:"✉";margin-right:7px}
+#sheet[data-kind=post] .sticky{background:linear-gradient(#38a4a2,#197479);text-shadow:0 2px #145c5e;box-shadow:inset 0 3px #88d6c0,0 3px #135a63}
+#sheet[data-kind=post] #content{grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;gap:14px}
+#sheet[data-kind=post] :is(textarea,input:not([type=file])){font:inherit;color:#713522;border:2px solid #db9b57;background:#fffdf0;padding:10px 12px;border-radius:14px;resize:vertical;min-width:0;width:100%}
+#sheet[data-kind=post] .note{text-align:center}
+#sheet[data-kind=post] .post-status{color:#8e371f;font-weight:700}
+.post-status:empty,.post-list:empty{display:none}
+#sheet[data-kind=post] :is(.action,.alt){padding:8px 14px}
+.post-front canvas{display:block;width:100%;border-radius:13px;box-shadow:0 3px 0 #ce8e51,0 5px 13px #78461d42}
+.post-back{padding:16px 12px 12px;background:#fff8df;border:2px dashed #da8956;border-radius:18px}
+.post-back .demo{width:min(100%,254px,43dvh);margin:3px auto 16px}
+.post-back .demo .bit:not([data-cover]) canvas{opacity:1;scale:1}
+.post-back ol{font-size:14px;margin:8px 0 0 18px;line-height:1.6}
+.post-back .clue{margin-top:9px}
+.post-message{background:#ffedc1;border-radius:12px;padding:8px 13px;text-align:center;font-size:15px}
+.post-task{color:#28685f;text-align:center}
+.post-list{display:grid;gap:11px}
+.post-line{display:flex;gap:9px;align-items:center}
+.post-row{display:flex;flex:1;gap:8px;text-align:left;align-items:center;padding:10px 14px;background:#fff4ce;box-shadow:inset 0 2px #fffceb,0 2px #d18a57;border-radius:17px;border:2px solid #d58b4c;min-width:0}
+.post-row canvas{width:54px;flex:none}
+#sheet[data-kind=post] span>strong{display:block;font-size:17px;color:#974023;overflow-wrap:anywhere}
+#sheet[data-kind=post] span>small{display:block;margin-top:5px;color:#824934;font-size:13px}
+#sheet[data-kind=post] .post-intro{background:linear-gradient(130deg,#ffdfaa,#fff5da);padding:14px 16px 14px 7px}
+@media(max-width:400px){
+  #sheet[data-kind=post] #content{padding:15px 12px 19px}
+  #sheet[data-kind=post] :is(.action,.alt){padding:7px 10px;font-size:14px;min-height:42px}
+  #sheet[data-kind=post] .buttons{gap:6px}
+}
+@media(max-width:360px){.activities small{display:none}}

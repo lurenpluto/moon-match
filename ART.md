@@ -1,6 +1,6 @@
 # 月光消消乐 · 美术记录
 
-使用 Codex 内置 imagegen 生成八张 PNG。美术参考为用户提供的《月亮面包房》局部截图，取牛奶瓶、黄油与面粉袋的质感。游戏只读取项目内的素材。烤盘由 Canvas 计算轮廓，普通食材保持透明底，粉红层表示烤痕，亮框用来标出选择和提示。
+使用 Codex 内置 imagegen 生成九张 PNG。美术参考为用户提供的《月亮面包房》局部截图，取牛奶瓶、黄油与面粉袋的质感。游戏只读取项目内的素材。烤盘由 Canvas 计算轮廓，普通食材保持透明底，粉红层表示烤痕，亮框用来标出选择和提示。
 
 棋子图集四列三行，独立切片坐标在 `web/art.js` 的 `clips`。人物图集三列两行，依次为草莓兔、花尾狐狸、雨衣鸭、滑轮鼠、背篓熊、蓝莓冻双胞胎。滑轮鼠也在田字消中出场。烤箱图标预留给后续关卡。
 
@@ -10,7 +10,17 @@
 
 奶油店长是戴月牙饼干厨师帽的奶油色小猫，抱着爱心练习单。使用透明底独立立绘，在选关、出题、练习和讲解时出现。
 
+月光邮局的红色邮筒使用独立的透明立绘。游戏将它画在邮票上，也用作选关入口。卡面沿用动物与夹心包图集，背景随烤盘切换清晨和雪夜。航空信封的双色条纹、月牙、邮戳和留言由 `web/art.js` 在本机绘制。
+
 ## 最终提示词
+
+### web/art/mailbox.png
+
+透明背景开关为 `true`。
+
+```text
+Use case: stylized-concept. Create an original decorative transparent sprite for the Moon Post Office in a cozy premium Chinese bakery match-3 game. One single chunky, adorable miniature tabletop LETTER BOX with a very rounded domed strawberry-coral red enamel roof, cherry red body with a golden trim, broad dark letter slot near the top, a single pale buttercream envelope with a red heart wax seal halfway out of the slot at a playful angle. A prominent butter-yellow crescent moon and one little star on its front lower panel; a short wide flared polished toffee-brown base attached directly to the body. Small raised gold flag on one side. Rich volume with subtle specular highlights, delicate warm brown contour, lovingly hand painted, dimensional 2.5D chibi casual game inventory icon with a polished candy surface. Warm light from top left. View 3/4 front, nearly head on, slight top visible. Compact square silhouette centered in a 1:1 canvas, fills around 87 percent width and height, keep 5 percent transparent safe space at edges. Legible at 55 pixels. No lettering, numbers or text, no watermark, no extra characters, no white stroke, no detached decoration, no scene, no sticker border, no floor or cast shadow. Transparent background.
+```
 
 ### web/art/cream.png
 

@@ -96,7 +96,11 @@ export function checkProfile(doc) {
   return doc?.selector_type === "static" && doc.categories?.length === 1 &&
     doc.categories[0] === "web" && noScopes(doc.permissions) &&
     isDeepStrictEqual(doc.service_config_tips, {
-      storage_quota_mib: 8, buckets: { saves: { kind: "data", data_policy: "app_data", versioning: false } },
+      storage_quota_mib: 8,
+      buckets: {
+        saves: { kind: "data", data_policy: "app_data", versioning: false },
+        postcards: { kind: "data", data_policy: "temp", versioning: false, quota_mib: 3, default_ttl_days: 7 },
+      },
     })
 }
 

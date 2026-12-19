@@ -6,7 +6,7 @@ const Game = (() => {
   const reduced = matchMedia("(prefers-reduced-motion:reduce)")
   const loginKey = "moon-match.return.v2"
   let g, busy = false, selected = -1, tool = "", pointer, hintTimer, tipTimer, aiRun, hint
-  let owner, store, best, customRecipes, cards, sound, audio, lastOrder, lessons, seen, queue = []
+  let owner, mail, store, best, customRecipes, cards, sound, audio, lastOrder, lessons, seen, queue = []
   const practiceKey = "moon-match.practice-return.v1"
   const history = []
   let drill, lastPractice
@@ -1296,8 +1296,10 @@ const Game = (() => {
       tabs.append(tab)
     }
     show(chapterOf(g.level))
+    const activities = el("div", "activities")
+    activities.append(practiceLink(), office.link())
     open("选择烤盘", [
-      tabs, total, box, practiceLink(), switcher, syncBar(),
+      tabs, total, box, activities, switcher, syncBar(),
       el("p", "note", "选择烤盘会重新开局。完成订单得一星，提前 2 步得两星，提前 5 步得三星。"),
     ], "levels")
   }
@@ -1373,6 +1375,13 @@ const Game = (() => {
     })
     return list
   }
+  function collect(item) {
+    if (cards.some((x) => BakerySync.equal(x, item))) return ""
+    cards.push(item)
+    save()
+    if (store.warning) cards.pop()
+    return store.warning
+  }
   function keepCard(card, title) {
     const wrap = el("details", "clue favorites")
     const input = el("input")
@@ -1382,11 +1391,7 @@ const Game = (() => {
     const label = el("summary", "", "收藏到练习册")
     const keep = btn("收藏", () => {
       const item = BakerySync.favorite(card, input.value.trim() || title)
-      if (!cards.some((x) => BakerySync.equal(x, item))) {
-        cards.push(item)
-        save()
-        if (store.warning) cards.pop()
-      }
+      collect(item)
       label.textContent = store.warning ? "收藏失败，请检查本机存储" : "已收藏 · " + item.title
       wrap.open = false
     })
@@ -1482,10 +1487,7 @@ const Game = (() => {
     const description = el("p", "note", card.source + " · " + meta.tray + "盘 · " + (card.start.recipe?.name ?? "经典烘焙"))
     const hint = el("details", "clue")
     hint.append(el("summary", "", "偷看一条提示"), el("p", "", card.clue || Practice.goals[card.goal][2]))
-    const start = btn("开始练习", () => {
-      drill = { home: g, card, sound }
-      retryPractice()
-    }, "action")
+    const start = btn("开始练习", () => startPractice(card), "action")
     const controls = [btn("换条件", () => practiceDesk(opts))]
     if (!online && pool.length > 1) controls.push(btn("换一题", () => {
       practicePreview(pool, pool[(pool.indexOf(card) + 1) % pool.length], opts, false)
@@ -1494,8 +1496,14 @@ const Game = (() => {
       memo(meta.guest + "的委托", order, icon(B.levels[card.start.level].guest + 12, 220)),
       task, description, hint, el("small", "note", "每次有效操作算一手，免费工具也算。随时可以回到原局。"),
       ...(!card.title ? [keepCard(card, title)] : []),
-      group(...controls, start), ...(online ? [el("small", "note receipt", lastPractice)] : []),
+      group(...controls, start),
+      btn("做成明信片", () => office.compose(card, () => practicePreview(pool, card, opts, online)), "make-post"),
+      ...(online ? [el("small", "note receipt", lastPractice)] : []),
     ], "assignment")
+  }
+  function startPractice(card) {
+    drill = { home: g, card, sound }
+    retryPractice()
   }
   function retryPractice() {
     if (busy) return
@@ -1816,6 +1824,7 @@ const Game = (() => {
     try {
       const [account] = await Promise.all([Chef.currentPlayer(), Art.load()])
       owner = account?.user
+      mail = account?.mail
       let storage
       try { storage = localStorage } catch {}
       store = BakerySync.open({ ...account, storage, safe: safeToSync, changed: synced })
@@ -1843,6 +1852,10 @@ const Game = (() => {
       )
     }
   }
+  const office = MoonOffice({
+    el, btn, group, open, memo, scene, mail: () => mail, album: () => cards, keep: collect,
+    start: startPractice, practice: () => practiceDesk(), levels: selectLevel,
+  })
   boot()
   return {
     get state() {

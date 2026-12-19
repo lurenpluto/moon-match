@@ -871,6 +871,79 @@ async function practice() {
   await p.close()
   console.log("练习单离线出题、原局对照、工具提示、重试、刷新与五种屏幕通过")
 }
+async function postcards() {
+  const a = await page(390, 844)
+  await load(a, standalone)
+  await a.click("#levels")
+  await shot(a, "post-entry")
+  await a.click(".post-link")
+  await shot(a, "post-office")
+  await a.getByText("写明信片", { exact: true }).click()
+  await a.getByText("去练习单挑题", { exact: true }).click()
+  await a.getByText("本地练习", { exact: true }).click()
+  await a.click(".make-post")
+  await a.getByLabel("明信片标题").fill("草莓月夜的小约定")
+  await a.getByLabel("明信片留言").fill("第一炉是草莓味的，三手之内能烤出夹心包吗？")
+  await shot(a, "post-write")
+  const wait = a.waitForEvent("download", { timeout: 8000 })
+  await a.getByText("保存原图", { exact: true }).click()
+  const file = await wait
+  assert.equal(file.suggestedFilename(), "moon-match.png")
+  await file.saveAs("test-results/moon-match.png")
+  await a.close()
+  const b = await page(390, 844)
+  await load(b, standalone)
+  await select(b, 3)
+  const orig = await state(b)
+  await b.click("#levels")
+  await b.click(".post-link")
+  const input = b.getByLabel("明信片文件")
+  await input.setInputFiles({ name: "bad.png", mimeType: "image/png", buffer: Buffer.from("not a picture") })
+  await b.getByText(/请选择月光邮局/).waitFor()
+  await input.setInputFiles("test-results/moon-match.png")
+  await b.getByText(/第一炉是草莓味/).waitFor()
+  await shot(b, "post-front")
+  for (const [width, height] of [[320, 480], [568, 320], [390, 844]]) {
+    await b.setViewportSize({ width, height })
+    assert.ok(await b.evaluate(() => {
+      const sheet = document.querySelector("#sheet")
+      return sheet.scrollWidth <= sheet.clientWidth + 1
+    }))
+  }
+  await b.getByText("翻到背面").click()
+  assert.equal(await b.locator(".post-back details[open]").count(), 0)
+  await shot(b, "post-back")
+  await b.locator(".post-back summary").click()
+  assert.ok(await b.locator(".post-back li").count() >= 2)
+  await b.getByText("收藏这题").click({ clickCount: 2 })
+  const data = () => b.evaluate(() => JSON.parse(localStorage.getItem("moon-match.v6")).book)
+  const before = await data()
+  assert.equal(before.cards.length, 1)
+  const [card] = before.cards
+  assert.equal(card.title, "草莓月夜的小约定")
+  await b.getByText("开始挑战").click()
+  await ready(b)
+  assert.deepEqual(await state(b), card.start)
+  for (const move of card.paths[0]) {
+    if (move.tool === "pin") {
+      await b.click("#pin")
+      await b.click(pos(move.a))
+    } else if (move.tool) {
+      await b.click("#fold")
+      await b.click("#fold" + move.tool.toUpperCase())
+    } else {
+      await b.click(pos(move.a))
+      if (move.a !== move.b) await b.click(pos(move.b))
+    }
+    await ready(b)
+  }
+  await b.getByText("练习完成！", { exact: true }).waitFor()
+  await b.getByText("回原局", { exact: true }).click()
+  assert.deepEqual(await state(b), orig)
+  assert.deepEqual(await data(), before)
+  await b.close()
+  console.log("离线原图导出、跨浏览器导入验解、收藏、实走通关和原局恢复通过")
+}
 function testBucket() {
   const docs = new Map()
   return async function serve(route, user) {
@@ -896,30 +969,103 @@ function testBucket() {
     return route.fulfill({ json: { version, bucket_id: id, key } })
   }
 }
+async function onlinePost() {
+  const { withStorage } = await import(new URL("../scripts/storage-probe.mjs", import.meta.url))
+  await withStorage(async ({ session, endpoint }) => {
+    async function player(user) {
+      const token = session(user)
+      const saves = testBucket()
+      return zonePage(390, user, async (route) => {
+        const request = route.request(), url = new URL(request.url())
+        if (url.pathname.endsWith("/saves/profile.json")) return saves(route, user)
+        const rpc = url.pathname.startsWith("/kapi/")
+        const path = rpc ? "/kapi/nfs-server" : url.pathname
+        if (rpc && !/^\/kapi\/nfs-server\/?$/.test(url.pathname)) errors.push("unexpected RPC " + url.pathname)
+        const headers = { ...request.headers() }
+        let postData = request.postDataBuffer()
+        if (rpc) {
+          const body = request.postDataJSON()
+          assert.equal(body.sys[1], "test-session")
+          body.sys[1] = token
+          postData = Buffer.from(JSON.stringify(body))
+        } else {
+          assert.equal(headers.authorization, "Bearer test-session")
+          headers.authorization = "Bearer " + token
+        }
+        delete headers["content-length"]
+        const result = await route.fetch({ url: endpoint + path + url.search, headers, postData })
+        await route.fulfill({ response: result })
+      })
+    }
+    const a = await player("alice"), b = await player("bob"), c = await player("carol")
+    const click = (p, label) => p.getByText(label, { exact: true }).click()
+    await a.click("#levels")
+    await a.click("#practice")
+    await click(a, "本地练习")
+    await click(a, "做成明信片")
+    await a.getByLabel("明信片标题").fill("给小熊的一封信")
+    await a.getByLabel("明信片留言").fill("今晚也有面包吃")
+    await click(a, "定向寄送")
+    await a.getByLabel("收件人的用户 ID").fill("alice")
+    await click(a, "核对收件人")
+    await a.getByText(/另一位用户/).waitFor()
+    await a.getByLabel("收件人的用户 ID").fill("bob")
+    await click(a, "核对收件人")
+    await shot(a, "post-confirm")
+    await click(a, "确认寄出")
+    await click(a, "查看寄件箱")
+    await a.getByText("给小熊的一封信").waitFor()
+    for (const p of [b, c]) {
+      await p.click("#levels")
+      await p.click(".post-link")
+      await click(p, "收件箱")
+    }
+    await c.getByText(/今天还没有来信/).waitFor()
+    await click(b, "给小熊的一封信")
+    await b.getByText("今晚也有面包吃").waitFor()
+    await shot(b, "post-open")
+    await click(b, "收藏这题")
+    await click(b, "返回")
+    await b.getByText("给小熊的一封信").waitFor()
+    await click(a, "撤回")
+    await click(a, "确认撤回")
+    await a.getByText(/还没有寄出的/).waitFor()
+    await click(b, "刷新信箱")
+    await b.getByText(/今天还没有来信/).waitFor()
+    await b.click("#close")
+    await b.click("#levels")
+    await b.click("#practice")
+    await b.locator(".favorites summary").click()
+    await b.getByText("给小熊的一封信").waitFor()
+    for (const p of [a, b, c]) await p.close()
+  })
+  console.log("真实 WebSDK 与隔离存储服务，三账号寄信、收件、隔离、撤回与保留收藏通过")
+}
+async function zonePage(width, user, handle) {
+  const site = "https://moon-match.zone.test"
+  const p = await page(width, 850)
+  await p.route("**/*", async (route) => {
+    const url = new URL(route.request().url())
+    if (url.origin !== site) {
+      errors.push(url.origin)
+      return route.abort()
+    }
+    if (url.pathname.startsWith("/bucket/v1/") || url.pathname.startsWith("/kapi/")) return handle(route)
+    if (url.pathname === "/1.0/identifiers/self") return route.fulfill({ json: { hostname: "zone.test" } })
+    if (url.pathname === "/sso_refresh") return route.fulfill({ json: {
+      session_token: "test-session",
+      identity: { kind: "account", user_id: user, user_type: "user",
+        did: "did:example:" + user, zone_host: "zone.test", restricted: false },
+    } })
+    const file = resolve("web", "." + url.pathname)
+    return route.fulfill({ path: file, contentType: file.endsWith(".mjs") || file.endsWith(".js") ? "text/javascript" : undefined })
+  })
+  await load(p, site + "/index.html")
+  return p
+}
 async function syncGame() {
   const serve = testBucket()
-  const site = "https://moon-match.zone.test"
-  async function device(width) {
-    const p = await page(width, 850)
-    await p.route("**/*", async (route) => {
-      const url = new URL(route.request().url())
-      if (url.origin !== site) {
-        errors.push(url.origin)
-        return route.abort()
-      }
-      if (url.pathname.startsWith("/bucket/v1/")) return serve(route, "tester")
-      if (url.pathname === "/1.0/identifiers/self") return route.fulfill({ json: { hostname: "zone.test" } })
-      if (url.pathname === "/sso_refresh") return route.fulfill({ json: {
-        session_token: "test-session",
-        identity: { kind: "account", user_id: "tester", user_type: "user",
-          did: "did:example:tester", zone_host: "zone.test", restricted: false },
-      } })
-      const file = resolve("web", "." + url.pathname)
-      return route.fulfill({ path: file, contentType: file.endsWith(".mjs") || file.endsWith(".js") ? "text/javascript" : undefined })
-    })
-    await load(p, site + "/index.html")
-    return p
-  }
+  const device = (width) => zonePage(width, "tester", (route) => serve(route, "tester"))
   const sync = async (p) => {
     await p.click("#levels")
     await p.getByText("立即同步", { exact: true }).click()
@@ -1234,6 +1380,8 @@ try {
   await Promise.all([walkthrough(), mobile(), responsive(), extraTime(), continuation()])
   await Promise.all([guidance(), trials(), midnight(), lucky(), breakfast()])
   await practice()
+  await postcards()
+  await onlinePost()
   await syncGame()
   await ai()
   assert.deepEqual(errors, [])

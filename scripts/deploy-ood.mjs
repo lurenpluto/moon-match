@@ -220,6 +220,9 @@ export async function probe(candidate, info, get = localHttps) {
       ["/engine.js", "const Bakery ="],
       ["/save.js", "const BakerySave ="],
       ["/sync.js", appId],
+      ["/post.js", "const MoonPost ="],
+      ["/mailbox.js", "const MoonMailbox ="],
+      ["/postoffice.js", "function MoonOffice("],
       ["/advice.js", "const BakerTips ="],
       ["/lessons.js", "const Lessons ="],
       ["/practice.js", "const Practice ="],
@@ -232,7 +235,7 @@ export async function probe(candidate, info, get = localHttps) {
     if (!(await get(host, path)).includes(marker)) throw Error("尚未读到游戏资源 " + path)
   }
   for (
-    const path of ["/icon.png", "/art/logo.png", "/art/night.png", "/art/dawn.png", "/art/pantry.png", "/art/friends.png", "/art/midnight.png", "/art/cream.png"]
+    const path of ["/icon.png", "/art/logo.png", "/art/night.png", "/art/dawn.png", "/art/pantry.png", "/art/friends.png", "/art/midnight.png", "/art/cream.png", "/art/mailbox.png"]
   ) {
     const image = await get(host, path)
     if (!image.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) {

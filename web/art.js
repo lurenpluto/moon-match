@@ -18,7 +18,7 @@ const Art = (() => {
   ]
   const sizes = [.82, .87, .82, .86, .8, .82, .93, .88, .91, .91, .89, .9]
   async function load() {
-    await Promise.all(["pantry", "friends", "night", "dawn", "logo", "midnight", "cream"].map(async (key) => {
+    await Promise.all(["pantry", "friends", "night", "dawn", "logo", "midnight", "cream", "mailbox"].map(async (key) => {
       const img = new Image()
       img.src = window.moonArt?.[key] ?? "art/" + key + ".png"
       await img.decode()
@@ -299,5 +299,110 @@ const Art = (() => {
     }
     ctx.restore()
   }
-  return { load, sprite, connected, frame, moon, morning, cream: () => photos.cream.cloneNode() }
+  function postcard({ card, message }) {
+    const canvas = document.createElement("canvas")
+    canvas.width = 1200
+    canvas.height = 800
+    const c = canvas.getContext("2d")
+    c.imageSmoothingQuality = "high"
+    const meta = Practice.summary(card), lv = Bakery.levels[card.start.level]
+    const font = (size, weight = 800) => {
+      c.font = weight + " " + size + 'px "PingFang SC","Microsoft Yahei","Noto Sans CJK SC",sans-serif'
+    }
+    function rect(x, y, w, h, radius, fill) {
+      c.beginPath()
+      c.roundRect(x, y, w, h, radius)
+      c.fillStyle = fill
+      c.fill()
+    }
+    function label(str, x, y, size, color, width, align = "left") {
+      c.textAlign = align
+      font(size)
+      c.fillStyle = color
+      c.fillText(str, x, y, width)
+    }
+    function lines(text, y, size, step, color, max) {
+      font(size)
+      const rows = [""]
+      for (const letter of text) {
+        if (rows.length < max && c.measureText(rows.at(-1) + letter).width > 554) rows.push("")
+        rows[rows.length - 1] += letter
+      }
+      rows.forEach((row, i) => label(row, 582, y + i * step, size, color, 554))
+    }
+    rect(0, 0, 1200, 800, 0, "#fff2ca")
+    for (let x = -850; x <= 1200; x += 80) {
+      c.fillStyle = (x + 850) % 160 === 0 ? "#dc5346" : "#488594"
+      c.beginPath()
+      c.moveTo(x, 0)
+      c.lineTo(x + 38, 0)
+      c.lineTo(x + 838, 800)
+      c.lineTo(x + 800, 800)
+      c.fill()
+    }
+    rect(18, 18, 1164, 764, 14, "#fff6d9")
+    rect(41, 41, 496, 718, 29, "#f3b569")
+    c.save()
+    rect(47, 47, 484, 706, 24, "#503269")
+    c.clip()
+    const sky = lv.moons ? photos.dawn : photos.night
+    const crop = sky.naturalHeight * 484 / 706
+    c.drawImage(sky, (sky.naturalWidth - crop) / 2, 0, crop, sky.naturalHeight, 47, 47, 484, 706)
+    const shade = c.createLinearGradient(0, 350, 0, 760)
+    shade.addColorStop(0, "#54204413")
+    shade.addColorStop(1, "#380f42ed")
+    rect(47, 47, 484, 706, 24, shade)
+    c.fillStyle = "#fff4ab"
+    c.beginPath()
+    c.moveTo(151, 87)
+    c.bezierCurveTo(63, 77, 67, 222, 159, 200)
+    c.bezierCurveTo(188, 194, 206, 167, 206, 143)
+    c.bezierCurveTo(162, 183, 106, 127, 151, 87)
+    c.fill()
+    for (const [x, y, r] of [[280, 139, 19], [406, 92, 12], [461, 232, 24], [107, 292, 14], [348, 193, 9]]) {
+      c.beginPath()
+      c.moveTo(x, y - r * 1.35)
+      for (const [dx, dy] of [[r, 0], [0, r * 1.35], [-r, 0], [0, -r * 1.35]]) c.quadraticCurveTo(x, y, x + dx, y + dy)
+      c.fill()
+    }
+    c.shadowColor = "#561435a8"
+    c.shadowBlur = 21
+    c.shadowOffsetY = 13
+    c.drawImage(sprite(lv.guest + 12, 540), 62, 185, 447, 447)
+    c.drawImage(sprite(10, 240), 315, 464, 185, 185)
+    if (card.goal === "two") c.drawImage(sprite(10, 200), 204, 504, 153, 153)
+    label(meta.guest + "的烤盘", 289, 712, 41, "#fff6d9", 427, "center")
+    c.restore()
+    label("月光邮局", 581, 128, 56, "#994234", 320)
+    label("M O O N   P O S T", 586, 172, 24, "#a76447", 329)
+    c.save()
+    c.translate(1050, 133)
+    c.rotate(.13)
+    rect(-88, -88, 176, 176, 8, "#e26447")
+    c.strokeStyle = "#fff6d9"
+    c.setLineDash([10, 10])
+    c.lineWidth = 13
+    c.stroke()
+    rect(-70, -70, 140, 140, 3, "#fee6a3")
+    c.drawImage(photos.mailbox, -67, -68, 134, 134)
+    c.restore()
+    c.lineWidth = 4
+    c.strokeStyle = "#86554c9c"
+    for (let j = 0; j < 3; j++) {
+      const y = 156 + 14 * j
+      c.beginPath()
+      c.moveTo(845, y)
+      c.bezierCurveTo(917, y - 35, 950, y + 28, 1010, y - 7)
+      c.stroke()
+    }
+    lines(card.title, 293, 52, 63, "#713424", 2)
+    for (let i = 0; i < 4; i++) rect(582, 449 + i * 51, 554, 2, 1, "#e4c797")
+    lines(message || "给你留了一炉热面包，来试试这一步吧。", 437, 34, 51, "#975137", 4)
+    rect(575, 637, 565, 71, 35, "#2b7675")
+    label(meta.task + "  ·  " + card.limit + " 手  ·  " + meta.restriction, 857, 684, 33, "#fffbd7", 520, "center")
+    label("在「月光消消乐」的邮局导入原图开玩", 858, 751, 28, "#975137", 558, "center")
+    canvas.setAttribute("aria-label", card.title + " · " + meta.guest + " · " + message)
+    return canvas
+  }
+  return { load, sprite, connected, frame, moon, morning, postcard, cream: () => photos.cream.cloneNode(), mailbox: () => photos.mailbox.cloneNode() }
 })()

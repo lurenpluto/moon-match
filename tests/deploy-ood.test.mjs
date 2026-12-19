@@ -323,10 +323,15 @@ test("部署失败、版本未切换均不能报成功", async () => {
   )
 })
 
-test("仅接受无额外权限且只带私有存档桶的静态 Web 包", async () => {
+test("仅接受无额外权限且只带存档与明信片两个用户桶的静态 Web 包", async () => {
   const doc = JSON.parse(await readFile(new URL("../dapp_meta/app.json", import.meta.url)))
   assert.ok(checkProfile(doc))
   assert.ok(!checkProfile({ ...doc, service_config_tips: {} }))
+  const wrong = structuredClone(doc)
+  wrong.service_config_tips.buckets.postcards.scope = "zone"
+  assert.ok(!checkProfile(wrong))
+  delete wrong.service_config_tips.buckets.postcards
+  assert.ok(!checkProfile(wrong))
   for (
     const override of [
       { selector_type: "single" },
@@ -402,6 +407,9 @@ test("验收当前消消乐首页、脚本、SDK、样式和游戏插画，拒�
     "/engine.js",
     "/save.js",
     "/sync.js",
+    "/post.js",
+    "/mailbox.js",
+    "/postoffice.js",
     "/advice.js",
     "/lessons.js",
     "/practice.js",
@@ -417,6 +425,7 @@ test("验收当前消消乐首页、脚本、SDK、样式和游戏插画，拒�
     "/art/friends.png",
     "/art/midnight.png",
     "/art/cream.png",
+    "/art/mailbox.png",
   ]
   const assets = new Map()
   for (const path of paths) {

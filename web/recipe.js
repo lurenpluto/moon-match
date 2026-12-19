@@ -27,12 +27,15 @@ const Chef = (() => {
     if (!zone) throw Error("changed")
     const { bucket } = await import("./sdk/browser.mjs")
     const id = bucket.userBucketId(BakerySync.app, user, "saves")
-    const remote = BakerySync.bucket(sdk.getBucketClient(), id, async () => {
+    const client = sdk.getBucketClient()
+    async function check() {
       const current = await account()
       if (!current) throw Error("offline")
       if (current !== user || sdk.getZoneHostName() !== zone) throw Error("changed")
-    })
-    return { user, zone, remote }
+    }
+    const remote = BakerySync.bucket(client, id, check)
+    const mail = MoonMailbox.connect({ user, zone, client, bucket, check })
+    return { user, zone, remote, mail }
   }
   async function currentPlayer() {
     let timer
