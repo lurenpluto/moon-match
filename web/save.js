@@ -8,7 +8,16 @@ const BakerySave = ((B) => {
   const expand = (v) => B.levels.map((_, i) => v[i] ?? 0)
   function validCover(g, lv) {
     if (!lv.cover) return g.cover === undefined
-    if (!Array.isArray(g.cover) || g.cover.length !== B.cells.length) return false
+    if (!Array.isArray(g.cover) || g.cover.length !== g.tiles.length) return false
+    if (lv.cream) {
+      const allowed = new Set(lv.cream.map((i) => {
+        const k = lv.belt?.indexOf(i) ?? -1
+        return k < 0 ? i : lv.belt[(k + g.used % lv.belt.length) % lv.belt.length]
+      }))
+      return g.cover.every((d, i) => d === 0 ||
+        d === B.CREAM && allowed.has(i) && B.food(g.tiles[i]) && !g.jam.includes(i)) &&
+        g.got[B.CLOUD] + g.cover.filter(Boolean).length === lv.cream.length
+    }
     if (lv.midnight) {
       if (!g.cover.every((d, i) => d === 0 || (d === lv.cover[i] || d === B.DOUGH && lv.dough) &&
         B.food(g.tiles[i]) && !g.jam.includes(i))) return false
@@ -30,6 +39,19 @@ const BakerySave = ((B) => {
       return g.got[k] + g.cover.filter((d) => d & layer).length === (lv.goals[k] || 0)
     })
   }
+  function validWorkshop(g, lv) {
+    if (lv.cream) {
+      const eggs = g.tiles.filter((id) => id === B.EGG).length
+      if (eggs > 2 || g.got[B.EGG] + eggs > (lv.goals[B.EGG] ?? 0) || g.got[B.BASKET]) return false
+    }
+    const oven = g.oven
+    if (!lv.oven) return oven === undefined && !g.got[B.CROISSANT]
+    if (!oven || Object.keys(oven).length !== 4 || !Number.isInteger(oven.at) ||
+      !count(oven.left) || !count(oven.next) || !count(oven.burnt) ||
+      oven.burnt + g.got[B.CROISSANT] + Number(oven.at >= 0) > 2) return false
+    if (oven.at === -1) return oven.left === 0
+    return B.food(g.tiles[oven.at]) && !g.cover[oven.at] && oven.left > 0 && oven.left <= lv.oven
+  }
   function validGame(g) {
     if (!g || !level(g.level) || typeof g.slow !== "boolean" || !recipe(g.recipe)) return false
     const lv = B.levels[g.level]
@@ -37,15 +59,15 @@ const BakerySave = ((B) => {
       !count(g.seed) || g.seed > 0xffffffff || !count(g.used) || !count(g.steps) || !count(g.score) ||
       ![0, 1].includes(g.pin) || ![0, 1].includes(g.fold) ||
       !Array.isArray(g.got) || g.got.length !== lv.counters || !g.got.every(count) ||
-      !Array.isArray(g.tiles) || g.tiles.length !== 49 ||
-      !g.tiles.every((id, i) => lv.live[i] ? B.food(id) || B.power(id) : id === -1) ||
+      !Array.isArray(g.tiles) || g.tiles.length !== lv.size ** 2 ||
+      !g.tiles.every((id, i) => lv.live[i] ? B.food(id) || B.power(id) || lv.lanes && id === B.EGG && lv.live[i + lv.size] : id === -1) ||
       !Array.isArray(g.jam) || !g.jam.every((i) => count(i) && lv.live[i]) ||
       new Set(g.jam).size !== g.jam.length || !Array.isArray(g.flavors) ||
       !g.flavors.every(B.food) || !!g.jam.length !== !!g.flavors.length ||
       g.flavors.length * 3 > g.jam.length || g.steps > lv.steps ||
       (!g.slow && g.steps + g.used !== lv.steps) || (g.slow && ![0, lv.steps].includes(g.steps))
     ) return false
-    if (!validCover(g, lv)) return false
+    if (!validCover(g, lv) || !validWorkshop(g, lv)) return false
     if (lv.moons) {
       if (!Array.isArray(g.lit) || new Set(g.lit).size !== g.lit.length ||
         !g.lit.every((i) => lv.moons.includes(i)) || g.lit.length !== g.got[B.MOON] ||
@@ -71,7 +93,7 @@ const BakerySave = ((B) => {
   }
   function decode(raw, version) {
     const s = JSON.parse(raw)
-    const size = version === 2 ? 6 : version === 3 ? 9 : version === 4 ? 14 : B.levels.length
+    const size = version === 2 ? 6 : version === 3 ? 9 : version === 4 ? 14 : s?.stars?.length === 20 ? 20 : B.levels.length
     if (!s || s.version !== version || !stars(s.stars, size) || typeof s.sound !== "boolean" ||
       !recipe(s.custom) || !validGame(s.game) || s.game.level >= size) throw Error("invalid save")
     if (version === 2) {

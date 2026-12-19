@@ -5,7 +5,7 @@ const Game = (() => {
   const sheet = $("#sheet"), content = $("#content"), grid = $(".grid")
   const reduced = matchMedia("(prefers-reduced-motion:reduce)")
   const loginKey = "moon-match.return.v2"
-  let g, busy = false, selected = -1, tool = "", pointer, hintTimer, tipTimer, aiRun, hint
+  let g, board, busy = false, selected = -1, tool = "", pointer, hintTimer, tipTimer, aiRun, hint
   let owner, mail, store, best, customRecipes, cards, sound, audio, lastOrder, lessons, seen, queue = []
   const practiceKey = "moon-match.practice-return.v1"
   const history = []
@@ -15,14 +15,15 @@ const Game = (() => {
   const chapters = [
     { first: 0, count: 6, name: "雪夜来客", icon: 12 },
     { first: 14, count: 6, name: "双子早餐会", icon: 17 },
+    { first: 20, count: 6, name: "回转烘焙坊", icon: 33 },
     { first: 6, count: 3, name: "糖霜挑战", icon: 20 },
     { first: 9, count: 5, name: "深夜特训", icon: 25 },
   ]
   const chapterOf = (i) => chapters.find((c) => i >= c.first && i < c.first + c.count)
-  const orderNumber = (i) => i - chapterOf(i).first + 1 + (B.levels[i].moons ? 6 : 0)
+  const orderNumber = (i) => i - chapterOf(i).first + 1 + (B.levels[i].cream ? 12 : B.levels[i].moons ? 6 : 0)
   const orderName = (i) => {
     const n = orderNumber(i), lv = B.levels[i]
-    if (lv.cover) return (lv.midnight ? "特训 " : "试烤 ") + n
+    if (lv.cover && !lv.cream) return (lv.midnight ? "特训 " : "试烤 ") + n
     return "第 " + n + " 关"
   }
   const finished = () => g.status !== "playing"
@@ -70,13 +71,13 @@ const Game = (() => {
     return box
   }
   const icon = (id, size) => Art.sprite(id, size)
-  function place(node, i) {
-    node.style.left = B.col(i) * 100 / 7 + "%"
-    node.style.top = B.row(i) * 100 / 7 + "%"
+  function place(node, i, board = B.board(g)) {
+    node.style.left = board.col(i) * 100 / board.n + "%"
+    node.style.top = board.row(i) * 100 / board.n + "%"
     return node
   }
-  const delta = (i, j) =>
-    "translate(" + (B.col(j) - B.col(i)) * 100 + "%," + (B.row(j) - B.row(i)) * 100 + "%)"
+  const delta = (i, j, board = B.board(g)) =>
+    "translate(" + (board.col(j) - board.col(i)) * 100 + "%," + (board.row(j) - board.row(i)) * 100 + "%)"
   function tween(node, frames, time, delay = 0) {
     if (!node || reduced.matches) return
     const anim = node.animate(frames, { duration: time, delay, easing: "ease-out", fill: "backwards" })
@@ -95,6 +96,12 @@ const Game = (() => {
       ? Practice.goals[drill.card.goal][0] + " · " + Practice.bans[drill.card.ban] + " · 工具算一手"
       : !g.used && g.level === 0 && g.pin && g.fold
       ? "三消铺果酱 · " + (matchMedia("(hover:hover)").matches ? "悬停" : "长按") + "棋子看建议"
+      : g.oven?.at >= 0
+      ? "牛角包还剩 " + g.oven.left + " 步 · 和" + B.names[g.tiles[g.oven.at]] + "一起消"
+      : level().lanes && g.tiles.includes(B.EGG)
+      ? "消掉鸡蛋下方的点心 · 落到底就进篮"
+      : level().belt
+      ? "顺时针转一格 · 先消再转，免费工具不转"
       : level().moons
       ? stampHint()
       : level().tin && g.got[23] < level().knocks
@@ -137,9 +144,13 @@ const Game = (() => {
     const node = pieces[i]
     if (node.dataset.type === String(id)) return
     node.dataset.type = id
+    if (node.hasAttribute("data-oven")) {
+      delete node.dataset.oven
+      node.removeAttribute("aria-description")
+    }
     node.classList.toggle("special", B.power(id))
     node.replaceChildren(icon(id))
-    node.setAttribute("aria-label", (B.row(i) + 1) + "行" + (B.col(i) + 1) + "列 " + B.names[id])
+    node.setAttribute("aria-label", (board.row(i) + 1) + "行" + (board.col(i) + 1) + "列 " + B.names[id])
   }
   function coverTile(node, layers, cover, i) {
     node.querySelectorAll(".shell").forEach((c) => c.remove())
@@ -154,9 +165,10 @@ const Game = (() => {
       part.className = "shell"
       node.append(part)
     }
-    if (layers === B.ROPE || layers === B.ICE) {
-      const links = [i + 1, i + 7, i - 1, i - 7].map((j) => B.adjacent(i, j) && cover[j] === layers)
-      add(Art.connected(B.coating(layers), links, 164, i))
+    const board = B.layouts[Math.sqrt(cover.length)]
+    if ([B.ROPE, B.ICE, B.CREAM].includes(layers)) {
+      const links = [i + 1, i + board.n, i - 1, i - board.n].map((j) => board.adjacent(i, j) && cover[j] === layers)
+      add(layers === B.CREAM ? Art.cloud(links, i) : Art.connected(B.coating(layers), links, 164, i))
     } else if (layers === B.DOUGH) add(Art.sprite(24, 164, true))
     else if (layers !== B.TIN) {
       for (const bit of [1, 2]) if (layers & bit) add(Art.sprite(18 + bit, 164, true))
@@ -165,9 +177,10 @@ const Game = (() => {
   function cookieBox(tray, lv, hits) {
     tray.querySelector(".cookie-box")?.remove()
     if (!lv.tin || hits >= lv.knocks) return
-    const box = place(el("div", "cookie-box"), lv.tin[0])
-    box.style.width = new Set(lv.tin.map(B.col)).size * 100 / 7 + "%"
-    box.style.height = new Set(lv.tin.map(B.row)).size * 100 / 7 + "%"
+    const board = B.layouts[lv.size]
+    const box = place(el("div", "cookie-box"), lv.tin[0], board)
+    box.style.width = new Set(lv.tin.map(board.col)).size * 100 / board.n + "%"
+    box.style.height = new Set(lv.tin.map(board.row)).size * 100 / board.n + "%"
     const lid = el("div", "lid")
     lid.append(Art.sprite(23, 320, true), el("b", "", "还差 " + (lv.knocks - hits) + " 次"))
     box.append(lid)
@@ -180,23 +193,24 @@ const Game = (() => {
     const what = layers === 3 ? "面粉霜和糖丝" : B.names[B.coating(layers)]
     const text = layers === B.TIN ? "曲奇盒，消除盒子周围的食材开盖" :
       B.names[+node.dataset.type] + (layers ? "，" + what + "覆盖，消除上下左右的食材解开" : "")
-    node.setAttribute("aria-label", (B.row(i) + 1) + "行" + (B.col(i) + 1) + "列 " + text)
+    node.setAttribute("aria-label", (board.row(i) + 1) + "行" + (board.col(i) + 1) + "列 " + text)
   }
   function drawCover(cover, got) {
     cover?.forEach((d, i) => {
       const node = pieces[i]
       if (!node) return
-      if (d === B.ROPE || d === B.ICE || +(node.dataset.cover || 0) !== d) bind(i, d, cover)
+      if (d === B.CREAM || d === B.ROPE || d === B.ICE || +(node.dataset.cover || 0) !== d) bind(i, d, cover)
     })
     if (level().tin) cookieBox(grid, level(), got[23])
   }
   function blocked(i) {
-    if (!g.cover?.[i]) return false
+    const egg = g.tiles[i] === B.EGG && tool !== "pin"
+    if (!egg && !g.cover?.[i]) return false
     clearMark()
     const node = pieces[i]
     inspect(node)
     coach.classList.add("held")
-    tip(g.cover[i] === B.TIN ? "沿着曲奇盒的四边消除" :
+    tip(egg ? "消除鸡蛋下方的食材，让它落进篮子" : g.cover[i] === B.TIN ? "沿着曲奇盒的四边消除" :
       g.cover[i] === 3 ? "先抖掉面粉霜，再震断糖丝" : "消除这格上下左右的食材来解开它")
     tween(g.cover[i] === B.TIN ? $(".cookie-box") : node, [{ rotate: "-4deg" }, { rotate: "4deg" }, { rotate: "0deg" }], 200)
     return true
@@ -224,7 +238,7 @@ const Game = (() => {
     lift(node)
   }
   function drawTiles(tiles) {
-    for (const i of B.cells) if (tiles[i] >= 0) drawPiece(i, tiles[i])
+    for (const i of board.cells) if (tiles[i] >= 0) drawPiece(i, tiles[i])
   }
   function sauce(jam) {
     for (const node of grid.querySelectorAll(".sauce")) node.remove()
@@ -237,11 +251,86 @@ const Game = (() => {
       tween(layer, [{ scale: ".48", opacity: .5 }, { scale: "1.05" }, { scale: ".99" }], 260)
     }
   }
+  function workshop(tray, lv) {
+    const board = B.layouts[lv.size]
+    tray.style.setProperty("--n", board.n)
+    if (lv.belt) tray.append(Art.rail(lv))
+    if (lv.lanes) for (const i of board.cells) {
+      if (!lv.live[i] || lv.live[i + board.n]) continue
+      const basket = place(el("span", "basket"), i, board)
+      basket.append(icon(B.BASKET, 100))
+      tray.append(basket)
+    }
+  }
+  function timer(tray, nodes, at, left) {
+    const old = tray.querySelector(".timer")
+    if (old) {
+      const node = old.parentNode
+      node.removeAttribute("data-oven")
+      if (tray === grid) {
+        if (g.jam.includes(+node.dataset.pos)) node.setAttribute("aria-description", "有果酱，下一手消到可复烤")
+        else node.removeAttribute("aria-description")
+      }
+      old.remove()
+    }
+    if (at == null || at < 0) return
+    const tag = el("span", "timer")
+    tag.append(icon(B.CROISSANT, 120), el("b", "", left))
+    tag.setAttribute("aria-hidden", "true")
+    nodes[at].dataset.oven = left
+    nodes[at].append(tag)
+    if (tray === grid) nodes[at].setAttribute("aria-description",
+      (g.jam.includes(at) ? "有果酱，" : "") + "牛角包还剩 " + left + " 步，同色消除或用工具救出")
+  }
+  function moveBelt(tray, path, nodes, board) {
+    return Promise.all(path.flatMap((i, k) => {
+      const end = path[(k + 1) % path.length]
+      const frames = [{ transform: "none" }, { transform: delta(i, end, board) }]
+      return [tween(nodes[i], frames, 305), tween(tray.querySelector('[data-jam="' + i + '"]'), frames, 305)]
+    }))
+  }
+  async function rotateBelt(f, left) {
+    note(240, .1, 0, "triangle", 100)
+    note(385, .12, .2, "triangle", 170)
+    await moveBelt(grid, level().belt, pieces, board)
+    drawTiles(f.shift.tiles)
+    drawCover(f.shift.cover, f.got)
+    sauce(f.shift.jam)
+    timer(grid, pieces, f.shift.oven, left)
+  }
+  async function collectEggs(caught) {
+    if (!caught?.length) return
+    tip("稳稳接住了 " + caught.length + " 颗鸡蛋！")
+    note(880, .15)
+    note(1320, .23, .16)
+    await Promise.all(caught.map(async ({ from, to }) => {
+      await tween(pieces[from], [{ transform: "none" }, { transform: delta(from, to), offset: .82 },
+        { transform: delta(from, to) + " translateY(44%) scale(.32)", opacity: 0 }], 370)
+      spark(to)
+    }))
+  }
+  async function finishWorkshop(f) {
+    drawTiles(g.tiles)
+    drawCover(g.cover, g.got)
+    timer(grid, pieces, g.oven?.at, g.oven?.left)
+    for (const i of f.arrivals || []) tween(pieces[i], [{ translate: "0 -86%", opacity: 0 }, { translate: "0 0", opacity: 1 }], 240)
+    if (f.heat?.fresh != null) {
+      lift(pieces[f.heat.fresh])
+      tip("新牛角包入炉 · 还剩 " + g.oven.left + " 步")
+    } else if (f.heat?.burnt != null) {
+      note(225, .44, 0, "triangle", 52)
+      tip("烤糊啦 · 本关最多少一星，继续烤！")
+      const smoke = place(el("span", "smoke"), f.heat.burnt)
+      $("#effects").append(smoke)
+      await tween(smoke, [{ opacity: .88 }, { translate: "0 -105%", scale: 1.45, opacity: 0 }], 740)
+      smoke.remove()
+    }
+  }
   async function pairGlow(i, j) {
     if (reduced.matches) return
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")
     const path = document.createElementNS(svg.namespaceURI, "path")
-    const x = B.col(i) * 100 + 20, end = B.col(j) * 100 + 20, y = B.row(i) * 100 + 80
+    const x = board.col(i) * 100 + 20, end = board.col(j) * 100 + 20, y = board.row(i) * 100 + 80
     svg.setAttribute("viewBox", "0 0 700 700")
     svg.classList.add("moon-link")
     path.setAttribute("d", "M" + x + " " + y + " Q" + ((x + end) / 2) + " " + (y - 125) + " " + end + " " + y)
@@ -257,13 +346,14 @@ const Game = (() => {
     svg.remove()
   }
   function stamps(tray, game, fresh = []) {
+    const board = B.board(game)
     const moons = B.levels[game.level].moons
     if (!moons) return
     tray.querySelectorAll(".stamp").forEach((item) => item.remove())
     for (const i of moons) {
       const lit = game.lit.includes(i), ready = !lit && game.jam.includes(i)
       const state = lit ? "lit" : ready ? "ready" : "waiting"
-      const seal = place(el("span", "stamp"), i)
+      const seal = place(el("span", "stamp"), i, board)
       seal.dataset.moon = i
       seal.dataset.state = state
       seal.setAttribute("aria-hidden", "true")
@@ -274,8 +364,8 @@ const Game = (() => {
         const desc = lit ? "月印已点亮" : ready ? "复烤这层果酱即可点亮月印" : "待铺果酱的月印"
         pieces[i].setAttribute("aria-description", label ? label + "，" + desc : desc)
       }
-      if (tray === grid && B.col(i) < 3 && lit) {
-        const j = B.reflect(i, "x")
+      if (tray === grid && board.col(i) < 3 && lit) {
+        const j = board.reflect(i, "x")
         if (game.lit.includes(j) && (fresh.includes(i) || fresh.includes(j))) pairGlow(i, j)
       }
       if (fresh.includes(i)) {
@@ -306,11 +396,13 @@ const Game = (() => {
     $("#cook").title = drill ? "查看练习单或重试" : g.recipe ? B.describe(g.recipe) : "自选配方"
   }
   function draw() {
-    Art.morning(!!level().moons)
+    Art.morning(!!(level().moons || level().cream))
     Art.frame($("#frame"), level())
     grid.replaceChildren()
+    $("#effects").style.setProperty("--n", board.n)
+    workshop(grid, level())
     pieces.length = 0
-    for (const i of B.cells) {
+    for (const i of board.cells) {
       if (!level().live[i]) continue
       const b = place(el("button", "cell"), i)
       b.dataset.pos = i
@@ -323,6 +415,7 @@ const Game = (() => {
     drawTiles(g.tiles)
     drawCover(g.cover, g.got)
     sauce(g.jam)
+    timer(grid, pieces, g.oven?.at, g.oven?.left)
     stamps(grid, g)
     document.body.classList.toggle("practicing", !!drill)
     $("#levels").lastChild.textContent = drill ? "返回" : "选关"
@@ -363,14 +456,14 @@ const Game = (() => {
   }
   const coach = $("#coach")
   let helpTimer, inspected, foldAxis
-  function diagram(cells) {
+  function diagram(cells, board = B.layouts[7]) {
     const shape = el("span", "pattern")
-    const x = Math.min(...cells.map(B.col)), y = Math.min(...cells.map(B.row))
+    const x = Math.min(...cells.map(board.col)), y = Math.min(...cells.map(board.row))
     shape.setAttribute("aria-hidden", "true")
     for (const id of cells) {
       const dot = el("i")
-      dot.style.gridColumn = B.col(id) - x + 1
-      dot.style.gridRow = B.row(id) - y + 1
+      dot.style.gridColumn = board.col(id) - x + 1
+      dot.style.gridRow = board.row(id) - y + 1
       shape.append(dot)
     }
     return shape
@@ -434,7 +527,7 @@ const Game = (() => {
     const id = g.cover?.[i] === B.TIN ? 23 : g.tiles[i]
     head.append(icon(id, 100), el("strong", "", B.names[id]), el("small", "", info.badge))
     const formula = el("div", "formula")
-    if (info.pattern) formula.append(diagram(info.pattern))
+    if (info.pattern) formula.append(diagram(info.pattern, board))
     formula.append(el("span", "", info.label), el("span", "yields", "➜"))
     if (info.symbol != null) formula.append(icon(info.symbol, 84))
     formula.append(el("b", "", info.value))
@@ -511,7 +604,9 @@ const Game = (() => {
         return tip(option.label + "可亮印 · 再点提示看交换")
       }
       for (const i of hint.area) pieces[i].classList.add("guide")
-      tip(hint.stamps?.length ? "复烤亮起的交点 · 点亮 " + hint.stamps.length + " 枚月印" :
+      tip(hint.rescue ? "从亮处消，能及时救出牛角包" :
+        hint.eggs ? "从亮处消，能接住 " + hint.eggs + " 颗鸡蛋" :
+        hint.stamps?.length ? "复烤亮起的交点 · 点亮 " + hint.stamps.length + " 枚月印" :
         hint.ready?.length ? "在亮处铺酱 · 能盖住 " + hint.ready.length + " 枚月印" :
         hint.cracks && level().tin ? "从亮处消除，能敲一次盒盖" :
         hint.cracks ? "从亮处消除，能震开 " + hint.cracks + " 格覆盖" :
@@ -520,7 +615,7 @@ const Game = (() => {
       return
     }
     const { a, b } = hint
-    const dx = B.col(b) - B.col(a), dy = B.row(b) - B.row(a)
+    const dx = board.col(b) - board.col(a), dy = board.row(b) - board.row(a)
     for (const [i, sign] of [[a, 1], [b, -1]]) {
       const node = pieces[i]
       node.style.setProperty("--dx", dx * sign * 12 + "%")
@@ -533,7 +628,7 @@ const Game = (() => {
     arrow.append(el("span"))
     grid.append(arrow)
     const way = BakerTips.direction(a, b)
-    tip("第" + (B.row(a) + 1) + "行第" + (B.col(a) + 1) + "列的" + B.names[g.tiles[a]] +
+    tip("第" + (board.row(a) + 1) + "行第" + (board.col(a) + 1) + "列的" + B.names[g.tiles[a]] +
       "向" + way + "滑" + (hint.stamps?.length ? "，亮 " + hint.stamps.length + " 枚月印" :
         hint.ready?.length ? "，给月印铺酱" : hint.cracks ? level().tin ? "，敲盒盖" : "，震开覆盖" : hint.rebake ? "，复烤！" : ""))
   }
@@ -549,6 +644,7 @@ const Game = (() => {
     pointer = null
     hint = null
     g = game
+    board = B.board(game)
     if (sheet.open) sheet.close()
     draw()
     later()
@@ -557,15 +653,16 @@ const Game = (() => {
     if (busy) return
     history.length = 0
     display(B.start(index, slow, g.recipe))
-    if (!discover([Lessons.intro(level())])) save()
+    const intro = Lessons.intro(level())
+    if (!discover(level().cream && !intro ? ["belt", "eggs", "oven", "cream"] : [intro])) save()
   }
   function spark(i) {
     if (reduced.matches) return
     for (let k = 0; k < 4; k++) {
       const star = el("span", "spark")
       const angle = (k + Math.random() * .6) * Math.PI / 2
-      star.style.left = (B.col(i) + .408) * 100 / 7 + "%"
-      star.style.top = (B.row(i) + .408) * 100 / 7 + "%"
+      star.style.left = (board.col(i) + .408) * 100 / board.n + "%"
+      star.style.top = (board.row(i) + .408) * 100 / board.n + "%"
       if (k % 2) star.style.background = "#fffbe4"
       $("#effects").append(star)
       tween(star, [{ scale: .3 }, {
@@ -603,18 +700,20 @@ const Game = (() => {
     const vertical = axis === "x"
     const flap = el("canvas", "flap"), size = 900
     flap.width = flap.height = size
-    const c = flap.getContext("2d"), cell = size * .9 / 7
-    const edge = size * .05 + cell * 3
+    const c = flap.getContext("2d"), cell = size * .9 / board.n
+    const edge = size * .05 + cell * Math.floor(board.n / 2)
     c.beginPath()
     c.rect(0, 0, vertical ? edge : size, vertical ? size : edge)
     c.clip()
     c.drawImage($("#frame"), 0, 0, size, size)
-    for (const i of B.cells) {
+    const rail = grid.querySelector(".rail")
+    if (rail) c.drawImage(rail, size * .05, size * .05, size * .9, size * .9)
+    for (const i of board.cells) {
       if (pieces[i] && pieces[i].dataset.cover !== String(B.TIN)) {
-        for (const part of pieces[i].children) c.drawImage(
+        for (const part of pieces[i].querySelectorAll(":scope > canvas")) c.drawImage(
           part,
-          size * .05 + cell * B.col(i),
-          size * .05 + cell * B.row(i),
+          size * .05 + cell * board.col(i),
+          size * .05 + cell * board.row(i),
           cell,
           cell,
         )
@@ -649,9 +748,12 @@ const Game = (() => {
     } else if (layer === B.DOUGH) note(560, .2, 0, "sine", 120)
     else note(990, .18, .05)
   }
+  function drawingBoard(holder) {
+    return holder === $("#effects") ? board : B.layouts[holder.style.getPropertyValue("--n")]
+  }
   function scatter(i, cls, count, holder = $("#effects")) {
     if (reduced.matches) return
-    const node = place(el("div", "spray"), i)
+    const node = place(el("div", "spray"), i, drawingBoard(holder))
     holder.append(node)
     for (let k = 0; k < count; k++) {
       const part = el("i", cls)
@@ -669,10 +771,11 @@ const Game = (() => {
   async function moonlight({ i, targets }, holder, nodes) {
     for (const [n, hz] of [659, 988, 1319, 1976].entries()) note(hz, .37, .07 * n, "sine", hz * 1.02, .05)
     if (reduced.matches) return
-    const light = place(el("div", "spray"), i)
+    const board = drawingBoard(holder)
+    const light = place(el("div", "spray"), i, board)
     holder.append(light)
     for (const j of targets) {
-      const dx = B.col(j) - B.col(i), dy = B.row(j) - B.row(i)
+      const dx = board.col(j) - board.col(i), dy = board.row(j) - board.row(i)
       if (!dx && !dy) continue
       const beam = el("i", "moonray")
       beam.style.width = Math.hypot(dx, dy) * 100 + "%"
@@ -705,18 +808,19 @@ const Game = (() => {
       for (let k = 0; k < 7; k++) note(1120 - k * 45, .06, .048 * k, "triangle", 220, .06)
     }
     if (reduced.matches) return
-    const roller = place(el("div", "cell"), vertical ? B.col(at) : B.row(at) * 7)
+    const board = drawingBoard(holder)
+    const roller = place(el("div", "cell"), vertical ? board.col(at) : board.row(at) * board.n, board)
     roller.append(icon(cutter ? vertical ? 28 : 27 : 6))
     holder.append(roller)
     const angle = cutter ? 0 : vertical ? 17 : 107
     const move = vertical ? "translateY" : "translateX"
     if (!cutter) note(245, .23, 0, "triangle")
     await tween(roller, [{ transform: move + "(-35%) rotate(" + angle + "deg) scale(1.1)" }, {
-      transform: move + "(640%) rotate(" + angle + "deg) scale(1.1)",
+      transform: move + "(" + (board.n * 100 - 60) + "%) rotate(" + angle + "deg) scale(1.1)",
     }], cutter ? 400 : 330)
     roller.remove()
   }
-  async function animateTurn(result, action) {
+  async function animateTurn(result, action, previousOven) {
     const { a, b = a, tool: kind } = action
     if (!kind && a !== b) {
       await Promise.all(
@@ -731,6 +835,7 @@ const Game = (() => {
     let delivery
     for (const [index, f] of result.frames.entries()) {
       const batch = []
+      if (previousOven) timer(grid, pieces, f.ovenBefore, previousOven.left)
       await activate(f)
       const rollers = f.hit.filter((i) => [6, 11].includes(f.before[i]))
       if (rollers.length) await Promise.all(rollers.map((i) => roll(i, f.before[i] === 11)))
@@ -765,8 +870,13 @@ const Game = (() => {
         )
       }
       await Promise.all(batch)
+      await collectEggs(f.caught)
+      if (f.ovenBefore >= 0 && f.ovenAfter < 0) {
+        note(1175, .18)
+        tip("牛角包出炉，刚刚好！")
+      }
       if (!index) {
-        sauce(result.g.jam)
+        sauce(f.jam ?? result.g.jam)
         stamps(grid, result.g, f.stamps)
         if (f.stamps.length) {
           note(1319, .36, .12)
@@ -776,14 +886,15 @@ const Game = (() => {
       drawGoals(f.got, f.score, f.cover)
       drawTiles(f.after)
       if (f.cracks.length) drawCover(f.cover, f.got)
+      if (previousOven) timer(grid, pieces, f.ovenAfter, previousOven.left)
       const falling = []
-      for (const i of B.cells) {
+      for (const i of board.cells) {
         if (f.after[i] < 0) continue
         const from = f.from[i]
         if (from !== i) {
           const fresh = from < 0 || !level().live[from] ||
             f.hit.includes(from) && !f.gifts.some(([j]) => j === from)
-          const source = fresh ? Math.max(-1, -(i - from) / 7) : -(i - from) / 7
+          const source = fresh ? Math.max(-1, -(i - from) / board.n) : -(i - from) / board.n
           falling.push(
             tween(pieces[i], [{ transform: "translateY(" + source * 100 + "%)", opacity: fresh ? 0 : 1 }, {
               transform: "translateY(6%)",
@@ -794,6 +905,7 @@ const Game = (() => {
         } else if (f.gifts.some(([j]) => j === i)) lift(pieces[i])
       }
       await Promise.all(falling)
+      if (f.shift) await rotateBelt(f, previousOven?.left)
       if (f.reshuffled) {
         tip("换盘啦，继续烤！")
         drawTiles(result.g.tiles)
@@ -808,6 +920,7 @@ const Game = (() => {
           { transform: "none", scale: 1.18 }, { scale: 1 }], 320)
       }
     }
+    if (level().cream) await finishWorkshop(result.frames.at(-1))
     await delivery
     const count = result.frames[0].stamps.length
     if (count) tip(count === 2 ? "一炉双印！两枚月亮都亮啦" : "点亮了 " + count + " 枚月印！")
@@ -849,12 +962,13 @@ const Game = (() => {
       history.push({ g, move: action })
       if (history.length > 20) history.shift()
     }
+    const previousOven = g.oven
     g = result.g
     if (g.status === "won") best[g.level] = Math.max(best[g.level], B.stars(g))
     save()
     if (!drill && !g.slow) $("#moves").textContent = result.g.steps
     try {
-      await animateTurn(result, action)
+      await animateTurn(result, action, previousOven)
     } finally {
       busy = false
       store.retry()
@@ -867,7 +981,7 @@ const Game = (() => {
         }
       } else if (!discover(Lessons.discover(result, action)) && finished()) settle()
       else if (!sheet.open) {
-        if (!result.frames.some((f) => f.gifts.length || f.count || f.cracks.length) && result.frames.length < 2) {
+        if (!result.frames.some((f) => f.gifts.length || f.count || f.cracks.length || f.caught?.length || f.heat || f.ovenBefore >= 0 && f.ovenAfter < 0) && result.frames.length < 2) {
           tip()
         }
         later()
@@ -885,7 +999,7 @@ const Game = (() => {
       later()
       return
     }
-    if (prev >= 0 && B.adjacent(prev, i)) return play({ a: prev, b: i })
+    if (prev >= 0 && board.adjacent(prev, i)) return play({ a: prev, b: i })
     if (g.tiles[i] === 26 && !following) return play({ a: i, b: i })
     selected = i
     pieces[i].classList.add("selected")
@@ -909,8 +1023,8 @@ const Game = (() => {
   })
   function direction(e) {
     const dx = e.clientX - pointer.x, dy = e.clientY - pointer.y
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < grid.clientWidth / 7 * .28) return null
-    return pointer.i + (Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : 7 * Math.sign(dy))
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < grid.clientWidth / board.n * .28) return null
+    return pointer.i + (Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : board.n * Math.sign(dy))
   }
   grid.addEventListener("pointermove", (e) => {
     if (pointer?.id === e.pointerId && direction(e) !== null) clearTimeout(helpTimer)
@@ -925,7 +1039,7 @@ const Game = (() => {
     pointer = null
     if (reading || tool === "fold") return
     if (tool === "pin" || j === null) tap(i)
-    else if (level().live[j] && B.adjacent(i, j)) play({ a: i, b: j })
+    else if (level().live[j] && board.adjacent(i, j)) play({ a: i, b: j })
     else later()
   })
   grid.addEventListener("pointercancel", () => {
@@ -935,8 +1049,8 @@ const Game = (() => {
   })
   grid.addEventListener("keydown", (e) => {
     const i = +e.target.dataset.pos
-    const step = { ArrowUp: -7, ArrowDown: 7, ArrowLeft: -1, ArrowRight: 1 }[e.key]
-    if (step && pieces[i + step] && B.adjacent(i, i + step)) {
+    const step = { ArrowUp: -board.n, ArrowDown: board.n, ArrowLeft: -1, ArrowRight: 1 }[e.key]
+    if (step && pieces[i + step] && board.adjacent(i, i + step)) {
       e.preventDefault()
       pieces[i + step].focus()
     }
@@ -965,7 +1079,7 @@ const Game = (() => {
     bar()
     const [i] = B.pending(g)
     const at = drill && hint?.guideTool?.tool === "pin" ? hint.guideTool.area[0] : i
-    tip(at == null ? "" : "点第 " + (B.row(at) + 1) + " 行的果酱复烤")
+    tip(at == null ? "" : "点第 " + (board.row(at) + 1) + " 行的果酱复烤")
   }
   $("#fold").onclick = () => {
     if (locked()) return
@@ -1007,16 +1121,17 @@ const Game = (() => {
     sheet.scrollTop = 0
   }
   function scene({ game, move = {}, frame, after }) {
-    const tray = el("div", "demo")
+    const tray = el("div", "demo"), board = B.board(game)
     const { a, b } = move
     const mouse = b == null && game.tiles[a] === 9
     const targets = frame?.hit.filter((i) => i !== a)
     const lv = B.levels[game.level], nodes = []
+    workshop(tray, lv)
     let runner
-    for (const i of B.cells) {
+    for (const i of board.cells) {
       if (!lv.live[i]) continue
       const active = frame?.hit.includes(i)
-      const cell = place(el("span", "bit" + (active ? " lit" : "")), i)
+      const cell = place(el("span", "bit" + (active ? " lit" : "")), i, board)
       if (game.jam.includes(i)) cell.classList.add("jammed")
       const img = icon((frame?.before ?? game.tiles)[i], 88)
       cell.append(img)
@@ -1028,7 +1143,7 @@ const Game = (() => {
       }
       if (!frame || reduced.matches) continue
       if (b != null && (i === a || i === b)) {
-        img.animate([{ transform: delta(i, i === a ? b : a) }, { transform: "none" }],
+        img.animate([{ transform: delta(i, i === a ? b : a, board) }, { transform: "none" }],
           { delay: 350, duration: 440, fill: "backwards", easing: "ease-in-out" })
       }
       if (!active) continue
@@ -1037,11 +1152,20 @@ const Game = (() => {
         cell.style.zIndex = "2"
         continue
       }
-      const distance = Math.abs(B.col(i) - 3) + Math.abs(B.row(i) - 3)
+      const center = (board.n - 1) / 2
+      const distance = Math.abs(board.col(i) - center) + Math.abs(board.row(i) - center)
       const delay = mouse ? 550 + targets.indexOf(i) * 350 : 940 + distance * 105
       img.animate([{ scale: 1 }, { scale: 1.22, offset: .44 }, { scale: .48, opacity: .45 }],
         { delay, duration: 340, fill: "forwards", easing: "ease-out" })
       cell.style.setProperty("--pop", delay + "ms")
+    }
+    timer(tray, nodes, game.oven?.at, game.oven?.left)
+    if (frame && lv.cream && !reduced.matches) {
+      setTimeout(async () => {
+        if (!tray.isConnected || !sheet.open) return
+        if (lv.belt) await moveBelt(tray, lv.belt, nodes, board)
+        if (tray.isConnected) tray.replaceChildren(...scene({ game: after }).childNodes)
+      }, lv.belt ? 1410 : 1710)
     }
     tray.setAttribute("aria-hidden", "true")
     if (!frame) {
@@ -1066,18 +1190,18 @@ const Game = (() => {
     }
     if (frame.rise) {
       const { i, source } = frame.rise
-      const bread = place(el("span", "bit risen"), i)
+      const bread = place(el("span", "bit risen"), i, board)
       bread.append(icon(24))
       tray.append(bread)
-      if (!reduced.matches) bread.animate([{ transform: delta(i, source), scale: 0 }, { scale: 1.2 }, { scale: 1 }],
+      if (!reduced.matches) bread.animate([{ transform: delta(i, source, board), scale: 0 }, { scale: 1.2 }, { scale: 1 }],
         { delay: 1250, duration: 450, fill: "backwards" })
     }
     if (runner) {
-      runner.animate([a, ...targets, a].map((i) => ({ transform: delta(a, i) })),
+      runner.animate([a, ...targets, a].map((i) => ({ transform: delta(a, i, board) })),
         { duration: 1400, delay: 300, easing: "linear" })
     }
     for (const [at, id] of lv.midnight ? [] : frame.count ? [[frame.bun, 10]] : frame.gifts) {
-      const baked = place(el("span", "bit baked"), at)
+      const baked = place(el("span", "bit baked"), at, board)
       baked.append(icon(id, 120))
       tray.append(baked)
     }
@@ -1098,7 +1222,8 @@ const Game = (() => {
     }
     if (!equipment) formula.append(name)
     const demo = el("div", "sample-wrap")
-    const [first, second] = Lessons.example(key)
+    const [first, nextClip] = Lessons.example(key)
+    const second = nextClip ?? (reduced.matches && B.levels[first.game.level].cream ? { game: first.after } : null)
     const replayDemo = () => {
       const tray = scene(first)
       demo.replaceChildren(tray)
@@ -1201,9 +1326,10 @@ const Game = (() => {
         close()
       }, "action")
     const replay = btn("再烤一炉", () => begin(g.level, g.slow))
-    const ending = level().moons ? "双子早餐会 · 一人一半" : level().midnight ? "特训完成！" : "试烤成功！"
+    if (g.oven?.burnt && win) main.append(el("p", "note", "烤糊了 " + g.oven.burnt + " 只牛角包 · 本关最多少一星，保留通关星"))
+    const ending = level().cream ? "晨光早餐出炉！" : level().moons ? "双子早餐会 · 一人一半" : level().midnight ? "特训完成！" : "试烤成功！"
     open(win ? (g.level === 5 ? "三个面包的秘密" : final ? ending : "订单完成！") : "烤箱歇一歇", [
-      main, practiceLink(),
+      main, ...(win && g.level === 19 ? [btn("前往回转烘焙坊", () => begin(20, g.slow))] : []), practiceLink(),
       group(...(final && win ? [replay, next] : [btn("选关", selectLevel), replay, next])),
     ], "result")
   }
@@ -1269,22 +1395,33 @@ const Game = (() => {
     slow.type = "checkbox"
     slow.checked = g.slow
     switcher.append(slow, "慢慢烤 · 不限步数")
-    function show(chapter) {
+    const sizes = el("nav", "sizes")
+    sizes.setAttribute("aria-label", "按棋盘大小选关")
+    function show(chapter, size = 0) {
       const { name, first, count } = chapter
       for (const item of tabs.children) item.setAttribute("aria-pressed", +item.dataset.first === first)
       box.replaceChildren()
+      sizes.replaceChildren()
+      sizes.hidden = first !== 20
+      if (!sizes.hidden) for (const n of [0, 7, 9]) {
+        const option = btn(n ? n + "×" + n : "全部", () => show(chapter, n), "size-option")
+        option.setAttribute("aria-pressed", n === size)
+        sizes.append(option)
+      }
       const points = best.slice(first, first + count).reduce((a, b) => a + b, 0)
       total.textContent = name + "　★ " + points + " / " + count * 3
       for (let i = first; i < first + count; i++) {
         const v = B.levels[i]
+        if (size && v.size !== size) continue
         const item = btn("", () => begin(i, slow.checked), "card" + (g.level === i ? " current" : ""))
         item.dataset.level = i
         item.dataset.number = orderNumber(i)
+        if (v.cream) item.dataset.size = v.size + "×" + v.size
         const tray = el("canvas")
         tray.width = tray.height = 230
         Art.frame(tray, v)
         item.append(tray, el("span", "", v.name), stars(best[i]))
-        item.setAttribute("aria-label", orderName(i) + " " + v.name + " · " + v.shape + " · " + best[i] + " 星")
+        item.setAttribute("aria-label", orderName(i) + " " + v.name + " · " + (v.cream ? item.dataset.size + " " : "") + v.shape + " · " + best[i] + " 星")
         box.append(item)
       }
       sheet.scrollTop = 0
@@ -1299,7 +1436,7 @@ const Game = (() => {
     const activities = el("div", "activities")
     activities.append(practiceLink(), office.link())
     open("选择烤盘", [
-      tabs, total, box, activities, switcher, syncBar(),
+      tabs, total, sizes, box, activities, switcher, syncBar(),
       el("p", "note", "选择烤盘会重新开局。完成订单得一星，提前 2 步得两星，提前 5 步得三星。"),
     ], "levels")
   }
@@ -1328,6 +1465,9 @@ const Game = (() => {
       [20, "面粉霜下面可能还有糖丝。一次连消的每一轮各能震掉一层，解开后再消才能收集。"],
       [29, "双子早餐会的月印固定在烤盘上。紫色月牙等你铺酱，红色月牙等你复烤，绿色对勾代表已经点亮。可以分几次完成。"],
       [25, "深夜特训里，主动交换做出普通三消，有 20% 机会掉落糖晶球、爆米花或横竖滚刀。爆米花点一下就炸，拖动可以交换。"],
+      [30, "奶油边缘露出食材也算整格锁住。在旁边消一次就能化开。金属轨道上的食材、奶油和果酱每步顺时针移动一格。"],
+      [31, "鸡蛋不能交换，消掉下面的点心让它落入篮子。"],
+      [33, "牛角包在倒计时内随同色消除或用设备取出。烤糊继续玩，整关最多少一星。免费工具不推进烤盘和计时。"],
       [2, "第一次点提示看消除位置，再点一次看交换方向。果酱只留到下一次有效操作。"],
       [12, "每一手都会保存到本浏览器。想轻松玩就到「选关」勾选慢慢烤。"],
     ]
@@ -1417,13 +1557,14 @@ const Game = (() => {
     const goal = picker("goal", "想练什么", { auto: "店长推荐", ...goals }, "auto")
     const limit = picker("limit", "最多", { 2: "2 手", 3: "3 手", 4: "4 手" }, "3")
     const ban = picker("ban", "条件", Practice.bans, "none")
+    const size = picker("size", "棋盘", { auto: "不限", 7: "7×7", 9: "9×9" }, "auto")
     input.rows = 2
     input.placeholder = "比如，三步内点亮双印，不用炸弹"
     input.setAttribute("aria-label", "练习灵感")
     input.maxLength = 100
     input.value = draft.text || ""
     function settings() {
-      return { text: input.value.trim(), goal: goal.value, limit: limit.value, ban: ban.value }
+      return { text: input.value.trim(), goal: goal.value, limit: limit.value, ban: ban.value, size: size.value }
     }
     const local = btn("本地练习", () => order(false), Chef.available ? "alt" : "action")
     const invite = btn("请店长出题", () => order(true), "action")
@@ -1432,15 +1573,17 @@ const Game = (() => {
     async function order(online) {
       if (aiRun) return
       const opts = settings()
-      const filter = Practice.rules(opts.text, opts.goal, +opts.limit, opts.ban)
+      const filter = Practice.rules(opts.text, opts.goal, +opts.limit, opts.ban, +opts.size)
       const pool = Practice.candidates(g, history, filter)
       if (!pool.length) {
-        msg.textContent = "这次没找到合适的走法，换个条件再试试吧。"
+        msg.textContent = filter.size === 7 && filter.goal === "oven"
+          ? "牛角包只在 9×9 大烤盘出炉，换个尺寸再试试吧。" : filter.size === 9 && ["moon", "pair"].includes(filter.goal)
+          ? "月印在双子早餐会的 7×7 烤盘里。换个尺寸，或试试 9×9 复烤吧。" : "这次没找到合适的走法，换个条件再试试吧。"
         return
       }
       let card = pool[0]
       if (online) {
-        const controls = [input, goal, limit, ban, local]
+        const controls = [input, goal, limit, ban, size, local]
         for (const c of controls) c.disabled = true
         stop.hidden = false
         card = await askChef(invite, msg, receipt, true,
@@ -1482,9 +1625,10 @@ const Game = (() => {
     const name = el("div")
     name.append(el("strong", "", title), el("small", "", card.limit + " 手内 · " + meta.restriction))
     task.append(icon(id), name, el("span", "", "已试烤"))
-    const order = card.order || (card.original ? "刚才的果酱还来得及！能帮我把它再烤一次吗？" :
+    const order = card.order || (card.goal === "egg" ? "篮子已经铺好软布，帮我接住一颗鸡蛋吧！" :
+      card.goal === "oven" ? "闻到奶香了吗？快帮我把牛角包取出来！" : card.original ? "刚才的果酱还来得及！能帮我把它再烤一次吗？" :
       "想尝尝刚出炉的点心，陪我试试这个烤盘吧！")
-    const description = el("p", "note", card.source + " · " + meta.tray + "盘 · " + (card.start.recipe?.name ?? "经典烘焙"))
+    const description = el("p", "note", card.source + " · " + meta.size + "×" + meta.size + " " + meta.tray + "盘 · " + (card.start.recipe?.name ?? "经典烘焙"))
     const hint = el("details", "clue")
     hint.append(el("summary", "", "偷看一条提示"), el("p", "", card.clue || Practice.goals[card.goal][2]))
     const start = btn("开始练习", () => startPractice(card), "action")
@@ -1538,7 +1682,9 @@ const Game = (() => {
     function route(label, data, expand) {
       const item = el("details")
       const summary = el("summary")
-      summary.append(el("strong", "", label), el("span", "", data.lines.length + " 手 · " + data.buns + " 包 · " + data.stamps + " 月印"))
+      const result = card.goal === "egg" ? "接住 " + data.eggs + " 颗蛋" :
+        card.goal === "oven" ? "救出 " + data.rescued + " 只牛角包" : data.buns + " 包 · " + data.stamps + " 月印"
+      summary.append(el("strong", "", label), el("span", "", data.lines.length + " 手 · " + result))
       const moves = el("ol")
       for (const line of data.lines) moves.append(el("li", "", line))
       const spent = [data.pin < card.start.pin && "擀一行", data.fold < card.start.fold && "折叠"].filter(Boolean)

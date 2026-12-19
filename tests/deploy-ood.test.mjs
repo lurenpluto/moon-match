@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { test } from "node:test"
-import { checkProfile } from "../scripts/pack.mjs"
-import { bump, install, probe, requestAdminSession, route, verifyDeployment } from "../scripts/deploy-ood.mjs"
+import { checkProfile, desktopIcon } from "../scripts/pack.mjs"
+import { bump, httpsAsset, install, probe, probePublic, requestAdminSession, route, verifyDeployment } from "../scripts/deploy-ood.mjs"
 
 const owner = "lurenpluto", did = "did:bns:moon-match." + owner
 const instance = "moon-match.lurenpluto.bns.did@lurenpluto"
@@ -400,7 +400,7 @@ test("同版本升级后对新包再次预检，返回新版本供 HTTPS 验收"
 
 test("验收当前消消乐首页、脚本、SDK、样式和游戏插画，拒绝旧版本和错误页", async () => {
   const { version } = JSON.parse(await readFile(new URL("../dapp_meta/app.json", import.meta.url)))
-  const candidate = { ...pkg, version }
+  const candidate = { ...pkg, version, ...desktopIcon(await readFile(new URL("../web/icon.png", import.meta.url))) }
   const paths = [
     "/",
     "/game.js",
@@ -417,7 +417,7 @@ test("验收当前消消乐首页、脚本、SDK、样式和游戏插画，拒�
     "/recipe.js",
     "/game.css",
     "/sdk/browser.mjs",
-    "/icon.png",
+    candidate.iconPath,
     "/art/logo.png",
     "/art/night.png",
     "/art/dawn.png",
@@ -426,6 +426,7 @@ test("验收当前消消乐首页、脚本、SDK、样式和游戏插画，拒�
     "/art/midnight.png",
     "/art/cream.png",
     "/art/mailbox.png",
+    "/art/workshop.png",
   ]
   const assets = new Map()
   for (const path of paths) {
@@ -442,6 +443,103 @@ test("验收当前消消乐首页、脚本、SDK、样式和游戏插画，拒�
   await assert.rejects(probe({ ...candidate, version: "0.0.0" }, gateway, get), /首页/)
   for (const file of paths) {
     const bad = (host, path) => path === file ? Buffer.from("<title>月亮面包房</title>") : get(host, path)
-    await assert.rejects(probe(candidate, gateway, bad), /首页|资源|插画/)
+    await assert.rejects(probe(candidate, gateway, bad), /首页|资源|插画|图标/)
   }
+})
+
+const icon = await readFile(new URL("../web/icon.png", import.meta.url))
+const page = await readFile(new URL("../web/index.html", import.meta.url))
+const manifest = JSON.parse(await readFile(new URL("../dapp_meta/app.json", import.meta.url)))
+const current = { ...pkg, version: manifest.version, ...desktopIcon(icon) }
+const host = "match-2." + zone
+const url = "https://" + host + "/"
+const reply = (data, type, code = 200) => ({
+  stdout: Buffer.concat([data, Buffer.from(`\n${code}\t${type}\t0.012\t0.042\t0.084\t0.090\t0.130`)]),
+})
+
+test("桌面与页面使用同一个按内容更新的 256 像素小图标，高清原件保留在包外", async () => {
+  assert.ok(icon.length < 64 * 1024)
+  assert.equal(manifest.presentation.links.app_icon_url, current.iconPath)
+  assert.ok(page.includes('href="' + current.iconPath.slice(1) + '"'))
+  const source = await readFile(new URL("../assets/icon-original.png", import.meta.url))
+  assert.equal(source.readUInt32BE(16), 1254)
+  assert.equal(source.readUInt32BE(20), 1254)
+  assert.throws(() => desktopIcon(source), /256/)
+  assert.throws(() => desktopIcon(Buffer.from("broken")), /PNG/)
+})
+
+test("本机固定回环，公网走 IPv4 解析且限制耗时，保留图标字节和分段耗时", async () => {
+  for (const ipv4 of [false, true]) {
+    const result = await httpsAsset(host, current.iconPath, ipv4, async (command, args) => {
+      assert.equal(command, "/usr/bin/curl")
+      assert.equal(args[0], "-q")
+      assert.equal(args.includes("--ipv4"), ipv4)
+      assert.equal(args.includes("--resolve"), !ipv4)
+      assert.equal(args.includes(host + ":443:127.0.0.1"), !ipv4)
+      assert.equal(args[args.indexOf("--max-time") + 1], ipv4 ? "12" : "6")
+      assert.equal(args.at(-1), "https://" + host + current.iconPath)
+      assert.equal(args[args.indexOf("--noproxy") + 1], "*")
+      assert.doesNotMatch(args.join(" "), /Authorization|Cookie|--insecure|--location|--user|--token/i)
+      return reply(icon, "image/png")
+    })
+    assert.deepEqual(result.data, icon)
+    assert.match(result.stats, /DNS 12 ms · TCP 30 ms · TLS 42 ms · 首字节 90 ms · 总计 130 ms/)
+  }
+})
+
+test("公网首页首次超时后只重试首页，图标单独校验，保留首次故障和重试结果", async () => {
+  const calls = [], waits = [], logs = []
+  const get = async (name, path, ipv4) => {
+    assert.equal(name, host)
+    assert.equal(ipv4, true)
+    calls.push(path)
+    return httpsAsset(name, path, ipv4, async () => {
+      if (path !== "/") return reply(icon, "image/png")
+      if (calls.length === 1) throw Object.assign(Error("private output"), {
+        code: 28,
+        stdout: Buffer.from("private output\n000\t\t0.005\t0.040\t0\t0\t8.002"),
+      })
+      return reply(page, "text/html; charset=utf-8")
+    })
+  }
+  assert.equal(await probePublic(url, current, { get, wait: (t) => waits.push(t), log: (s) => logs.push(s) }), true)
+  assert.deepEqual(calls, ["/", current.iconPath, "/"])
+  assert.deepEqual(waits, [1000])
+  assert.match(logs.join("\n"), /首页 首次失败.*请求超时.*已完成 TCP 连接.*8002 ms/)
+  assert.match(logs.join("\n"), /首页 重试通过/)
+  assert.match(logs.join("\n"), /图标 通过/)
+  assert.doesNotMatch(logs.join("\n"), /private output/)
+})
+
+test("超时只报告已确认的阶段，TLS 超时时 curl 也可能未返回 TCP 计时", async () => {
+  for (const [times, stage] of [
+    ["0.001\t0\t0\t0", /已完成 DNS 解析，TCP\/TLS 连接尚未就绪/],
+    ["0.001\t0.002\t0.3\t0", /已完成 TLS 握手/],
+    ["0.001\t0.002\t0.3\t0.6", /已收到首字节/],
+  ]) {
+    await assert.rejects(httpsAsset(host, "/", true, async () => {
+      throw Object.assign(Error("timeout"), { code: 28, stdout: Buffer.from("\n000\t\t" + times + "\t12.0") })
+    }), stage)
+  }
+})
+
+test("公网重试有上限，坏图、旧版本、跳转和证书错误均报告失败", async () => {
+  for (const [response, count, reason] of [
+    [() => reply(Buffer.from("<html>旧页面</html>"), "text/html"), 1, /目标版本/],
+    [() => reply(page, "text/html", 302), 1, /HTTP 302/],
+    [() => reply(page, "text/html", 503), 2, /HTTP 503/],
+    [() => { throw Object.assign(Error("cert"), { code: 60 }) }, 1, /证书/],
+  ]) {
+    const calls = [], logs = []
+    const get = (name, path, ipv4) => httpsAsset(name, path, ipv4, async () => {
+      calls.push(path)
+      return path === "/" ? response() : reply(icon.subarray(0, 60), "image/png")
+    })
+    assert.equal(await probePublic(url, current, { get, wait: () => {}, log: (s) => logs.push(s) }), false)
+    assert.equal(calls.filter((p) => p === "/").length, count)
+    assert.equal(calls.filter((p) => p === current.iconPath).length, 1)
+    assert.match(logs.join("\n"), reason)
+    assert.match(logs.join("\n"), /图标与目标版本不一致/)
+  }
+  await assert.rejects(httpsAsset(host, current.iconPath, true, async () => reply(icon, "text/html")), /PNG/)
 })

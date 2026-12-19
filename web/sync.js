@@ -23,17 +23,19 @@ const BakerySync = ((B, Save, Practice) => {
     return a.value ? a : b
   }
   const gameKeys = ["level", "slow", "recipe", "seed", "steps", "used", "score", "got", "jam", "flavors",
-    "pin", "fold", "status", "lit", "cover", "tiles"]
+    "pin", "fold", "status", "lit", "cover", "tiles", "oven"]
   const game = (g) => object(g) && Object.keys(g).every((k) => gameKeys.includes(k)) && Save.validGame(g)
-  const pos = (i) => Number.isInteger(i) && i >= 0 && i < B.cells.length
-  const move = (m) => exact(m, ["a", "b"]) && pos(m.a) && pos(m.b) ||
-    exact(m, ["tool"]) && ["x", "y"].includes(m.tool) || exact(m, ["tool", "a"]) && m.tool === "pin" && pos(m.a)
+  function move(m, size) {
+    const pos = (i) => Number.isInteger(i) && i >= 0 && i < size
+    return exact(m, ["a", "b"]) && pos(m.a) && pos(m.b) ||
+      exact(m, ["tool"]) && ["x", "y"].includes(m.tool) || exact(m, ["tool", "a"]) && m.tool === "pin" && pos(m.a)
+  }
   function validCard(c) {
     return exact(c, ["title", "goal", "ban", "limit", "start", "paths"]) &&
       typeof c.title === "string" && c.title.trim() && c.title.length <= 24 && !/[\r\n]/.test(c.title) &&
       typeof c.goal === "string" && typeof c.ban === "string" && game(c.start) && c.start.status === "playing" &&
       Array.isArray(c.paths) && c.paths.length <= 2 &&
-      c.paths.every((p) => Array.isArray(p) && p.length <= 4 && p.every(move)) && Practice.verified(c, c)
+      c.paths.every((p) => Array.isArray(p) && p.length <= 4 && p.every((m) => move(m, c.start.tiles.length))) && Practice.verified(c, c)
   }
   function favorite({ goal, ban, limit, start, paths }, title) {
     const card = structuredClone({ title: title.trim(), goal, ban, limit, start, paths })
@@ -45,16 +47,17 @@ const BakerySync = ((B, Save, Practice) => {
       Object.entries(r.clock).every(([id, n]) => writerId(id) && serial(n) && n > 0) && game(r.game)
   }
   function validate(doc, scope) {
+    const size = doc?.version === 6 ? 20 : B.levels.length
     if (!exact(doc, ["version", "scope", "stars", "seen", "recipes", "cards", "runs", "sound", "lessons"]) ||
-      doc.version !== 6 || doc.scope !== scope ||
-      !Array.isArray(doc.stars) || doc.stars.length !== B.levels.length ||
+      ![6, 7].includes(doc.version) || doc.scope !== scope ||
+      !Array.isArray(doc.stars) || doc.stars.length !== size ||
       !doc.stars.every((n) => serial(n) && n <= 3) ||
       !Array.isArray(doc.seen) || !doc.seen.every((s) => typeof s === "string" && s.length <= 80) ||
       !Array.isArray(doc.recipes) || !doc.recipes.every(B.validRecipe) ||
-      !Array.isArray(doc.cards) || !doc.cards.every(validCard) ||
-      !Array.isArray(doc.runs) || doc.runs.length > 64 || !doc.runs.every(validRun) ||
+      !Array.isArray(doc.cards) || !doc.cards.every((c) => validCard(c) && c.start.level < size) ||
+      !Array.isArray(doc.runs) || doc.runs.length > 64 || !doc.runs.every((r) => validRun(r) && r.game.level < size) ||
       !setting(doc.sound) || !setting(doc.lessons)) throw Error("invalid")
-    return doc
+    return doc.version === 6 ? { ...doc, version: 7, stars: B.levels.map((_, i) => doc.stars[i] ?? 0) } : doc
   }
   function merge(a, b) {
     if (a.scope !== b.scope || a.version !== b.version) throw Error("invalid")
@@ -63,7 +66,7 @@ const BakerySync = ((B, Save, Practice) => {
       return Object.entries(y).every(([id, n]) => x[id] >= n)
     }
     return {
-      version: 6, scope: a.scope,
+      version: 7, scope: a.scope,
       stars: a.stars.map((n, i) => Math.max(n, b.stars[i])),
       seen: union(a.seen, b.seen), recipes: union(a.recipes, b.recipes), cards: union(a.cards, b.cards),
       sound: later(a.sound, b.sound), lessons: later(a.lessons, b.lessons),
@@ -81,7 +84,7 @@ const BakerySync = ((B, Save, Practice) => {
   function fromLegacy(data, scope, writer) {
     const pref = (value) => value ? { value, rev: 0, by: "" } : { value, rev: 1, by: writer }
     const doc = {
-      version: 6, scope, stars: data.stars.slice(), seen: union(data.seen),
+      version: 7, scope, stars: data.stars.slice(), seen: union(data.seen),
       recipes: data.custom ? [data.custom] : [], cards: [], runs: [],
       lessons: pref(data.lessons), sound: pref(data.sound),
     }
@@ -115,7 +118,10 @@ const BakerySync = ((B, Save, Practice) => {
         if (Number(response.headers.get("content-length")) > maxBytes) throw Error("size")
         const raw = checkSize(await response.text())
         await check()
-        try { return { version, doc: validate(JSON.parse(raw), scope) } } catch { throw Error("invalid") }
+        try {
+          const saved = JSON.parse(raw)
+          return { version, doc: validate(saved, scope), migrated: saved.version === 6 }
+        } catch { throw Error("invalid") }
       },
       async put(doc, version) {
         const body = checkSize(JSON.stringify(doc))
@@ -141,17 +147,21 @@ const BakerySync = ((B, Save, Practice) => {
   function open({ user = null, zone = null, remote, storage, safe = () => true, changed = () => {} }) {
     if (user && !zone || remote && !user) throw Error("missing identity")
     const scope = scopeOf(zone, user)
-    const localKey = "moon-match.v6" + (user ? ".account." + encodeURIComponent(scope) : "")
+    const suffix = user ? ".account." + encodeURIComponent(scope) : ""
+    const localKey = "moon-match.v7" + suffix
     let raw, doc, legacy, warning = "", device = uuid(), imported = false
     const blank = fromLegacy(Save.fresh(), scope, device)
     try {
       raw = storage.getItem(localKey)
-      if (raw !== null) {
-        const saved = JSON.parse(raw)
+      const cached = raw ?? storage.getItem("moon-match.v6" + suffix)
+      if (cached !== null) {
+        const saved = JSON.parse(cached)
+        if (saved.book?.version !== (raw === null ? 6 : 7)) throw Error("invalid")
         if (!writerId(saved.writer)) throw Error("invalid")
         device = saved.writer
         checkSize(JSON.stringify(saved.book))
         doc = validate(saved.book, scope)
+        imported = raw === null
       } else {
         const claim = "moon-match.v6.imported." + encodeURIComponent(user)
         const previous = user && storage.getItem(claim)
@@ -248,7 +258,7 @@ const BakerySync = ((B, Save, Practice) => {
           }
         }
         const snapshot = doc
-        if (!equal(snapshot, head?.doc ?? blank)) {
+        if (head?.migrated || !equal(snapshot, head?.doc ?? blank)) {
           try { await bounded(remote.put(snapshot, head?.version)) } catch (e) {
             if (e.code === "precondition_failed" || e.status === 412) continue
             throw e

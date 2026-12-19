@@ -1,17 +1,52 @@
 "use strict"
 
 const Bakery = (() => {
-  const n = 7
-  const cells = Array.from({ length: n * n }, (_, i) => i)
-  const row = (i) => Math.floor(i / n)
-  const col = (i) => i % n
+  function geometry(n) {
+    const cells = Array.from({ length: n * n }, (_, i) => i)
+    const row = (i) => Math.floor(i / n)
+    const col = (i) => i % n
+    const adjacent = (i, j) => Math.abs(col(i) - col(j)) + Math.abs(row(i) - row(j)) === 1
+    const reflect = (i, axis) => axis === "x" ? i + n - 1 - 2 * col(i) : i + (n - 1 - 2 * row(i)) * n
+    const square = (i, r = 1) =>
+      cells.filter((j) => Math.abs(row(i) - row(j)) <= r && Math.abs(col(i) - col(j)) <= r)
+    function special(ids) {
+      if (ids.length < 4) return null
+      const sameRow = ids.every((i) => row(i) === row(ids[0]))
+      const sameCol = ids.every((i) => col(i) === col(ids[0]))
+      if (sameRow || sameCol) return ids.length > 4 ? 8 : sameRow ? 6 : 11
+      return ids.length === 4 ? 9 : 7
+    }
+    const shapes = []
+    for (const i of cells) {
+      if (col(i) < n - 2) shapes.push([i, i + 1, i + 2])
+      if (row(i) < n - 2) shapes.push([i, i + n, i + 2 * n])
+      if (row(i) < n - 1 && col(i) < n - 1) shapes.push([i, i + 1, i + n, i + n + 1])
+    }
+    const local = cells.map((i) => shapes.filter((s) => s.includes(i)))
+    const neighbors = cells.flatMap((i) =>
+      [i + 1, i + n].filter((j) => j < cells.length && adjacent(i, j)).map((j) => [i, j])
+    )
+    return { n, cells, row, col, adjacent, reflect, square, special, shapes, local, neighbors }
+  }
+  const layouts = { 7: geometry(7), 9: geometry(9) }
+  const { cells, row, col } = layouts[7]
+  const board = (g) => layouts[levels[g.level].size]
+  function circuit(n, [left, top, right, bottom]) {
+    const loop = []
+    for (let x = left; x < right; x++) loop.push(top * n + x)
+    for (let y = top; y < bottom; y++) loop.push(y * n + right)
+    for (let x = right; x > left; x--) loop.push(bottom * n + x)
+    for (let y = bottom; y > top; y--) loop.push(y * n + left)
+    return loop
+  }
   const food = (x) => Number.isInteger(x) && x >= 0 && x < 6
   const prizes = [25, 26, 27, 28]
   const effectsByPrize = { 25: 8, 26: 7, 27: 6, 28: 11 }
   const kind = (id) => effectsByPrize[id] ?? id
   const power = (x) => Number.isInteger(x) && [6, 7, 8, 9, 11].includes(kind(x))
   const ROPE = 4, ICE = 5, TIN = 6, DOUGH = 7, MOON = 29
-  const coating = (layer) => layer <= 3 ? layer === 1 ? 19 : 20 : 17 + layer
+  const CREAM = 8, CLOUD = 30, EGG = 31, BASKET = 32, CROISSANT = 33
+  const coating = (layer) => layer === CREAM ? CLOUD : layer <= 3 ? layer === 1 ? 19 : 20 : 17 + layer
   const names = [
     "草莓",
     "牛奶",
@@ -28,7 +63,7 @@ const Bakery = (() => {
   ]
   names[19] = "糖丝"
   names[20] = "面粉霜"
-  names.push("烘焙麻绳", "糖霜薄冰", "曲奇盒", "生面团", "月光糖晶球", "爆米花炸弹", "横披萨滚刀", "竖披萨滚刀", "月印")
+  names.push("烘焙麻绳", "糖霜薄冰", "曲奇盒", "生面团", "月光糖晶球", "爆米花炸弹", "横披萨滚刀", "竖披萨滚刀", "月印", "云朵奶油", "月亮蛋", "收蛋篮", "牛角包")
   const levels = [
     {
       name: "初雪开炉",
@@ -217,12 +252,62 @@ const Bakery = (() => {
       line: "草莓和蓝莓各一半，月光也要平分！",
       end: "双胞胎把最后一只面包掰成两半，一半给你，一半留给今晚第一个推门的客人。",
     },
+    {
+      name: "奶油云朵", guest: 0, shape: "云朵", widths: [5, 7, 7, 7, 7, 7, 5],
+      steps: 19, hue: 2, goals: { 0: 12, 10: 1 }, seed: 507, lesson: "cream",
+      cream: [9, 10, 15, 16, 17, 18, 23, 24, 25, 26, 31, 32, 39],
+      line: "只露出一半的草莓也被粘住啦，帮我擦擦奶油吧。",
+      end: "草莓兔抹平最后一朵奶油，窗台上多了一排雪白的小脚印。",
+    },
+    {
+      name: "回转小街", guest: 3, shape: "回廊", widths: [7, 7, 7, 7, 7, 7, 7],
+      steps: 20, hue: 0, goals: { 3: 14, 10: 2 }, seed: 9, lesson: "belt",
+      loop: [1, 1, 5, 5], cream: [8, 9, 10, 19, 26, 37, 38, 39],
+      line: "听，咔嚓一声！奶油和点心一起顺着箭头走。",
+      end: "滑轮鼠跟着传送带转了一圈，正好接住一颗蓝莓。",
+    },
+    {
+      name: "接住小月亮", guest: 2, shape: "竹篮", widths: [7, 7, 7, 7, 7, 7, 5],
+      steps: 23, hue: 3, goals: { 31: 3, 5: 10 }, seed: 13, lesson: "eggs",
+      lanes: [1, 2, 3, 4, 5], cream: [22, 23, 31, 32, 33],
+      line: "别敲碎蛋壳！把下面的点心挪走，让鸡蛋落进篮子。",
+      end: "小鸭数了又数。三颗月亮，一颗也没摔碎。",
+    },
+    {
+      name: "晨市花窗", guest: 4, shape: "大花窗", widths: [5, 7, 9, 9, 9, 9, 9, 7, 5],
+      steps: 24, hue: 1, goals: { 1: 17, 10: 2 }, seed: 72, lesson: "belt",
+      loop: [1, 1, 7, 7], cream: [11, 12, 13, 20, 21, 28, 29, 34, 43, 51, 52, 58, 59, 60, 61, 68, 69],
+      line: "烤盘加宽啦！让转角的奶油自己来到你身边。",
+      end: "背篓熊把花窗推得更开，整条小街都闻到了奶香。",
+    },
+    {
+      name: "八步出炉", guest: 1, shape: "大吐司", widths: [7, 9, 9, 9, 9, 9, 9, 9, 7],
+      steps: 23, hue: 2, goals: { 2: 16, 4: 16, 10: 2 }, seed: 13, lesson: "oven",
+      oven: 8, cream: [21, 22, 23, 30, 32, 48, 49, 50, 58],
+      line: "牛角包要出炉了！跟角标同色消，烤糊也能继续。",
+      end: "狐狸把烤得最香的那一个裹进纸袋，留给早起的邮差。",
+    },
+    {
+      name: "晨光流水线", guest: 5, shape: "大方糖", widths: [9, 9, 9, 9, 9, 9, 9, 9, 9],
+      steps: 30, hue: 0, goals: { 31: 4, 10: 2 }, seed: 3,
+      loop: [1, 1, 7, 7], lanes: [1, 2, 3, 4, 5, 6, 7], oven: 8,
+      cream: [10, 11, 16, 25, 33, 34, 42, 48, 49, 50, 55, 64, 65],
+      line: "接鸡蛋，顾炉火，别忘了会转弯的那盘奶油！",
+      end: "最后一篮早餐赶上了第一班邮车，整片森林都醒了。",
+    },
   ]
   for (const level of levels) {
+    level.size = (level.widths ?? level.mask).length
+    const { n, cells, col, row } = layouts[level.size]
+    if (level.loop) level.belt = circuit(n, level.loop)
+    if (level.cream) {
+      level.cover = cells.map((i) => level.cream.includes(i) ? CREAM : 0)
+      level.goals[CLOUD] = level.cream.length
+    }
     if (level.moons) level.goals[MOON] = level.moons.length
     level.midnight = !!(level.rope || level.ice || level.tin || level.dough)
     if (level.midnight) {
-      level.cover = Array(49).fill(0)
+      level.cover = Array(cells.length).fill(0)
       for (const [layer, spots] of [[ROPE, level.rope], [ICE, level.ice], [TIN, level.tin], [DOUGH, level.dough]]) {
         if (!spots) continue
         for (const i of spots) level.cover[i] = layer
@@ -234,9 +319,9 @@ const Bakery = (() => {
       if (level.sugar) level.goals[19] = level.sugar.length
       if (level.flour) level.goals[20] = level.flour.length
     }
-    level.counters = level.moons ? MOON + 1 : level.midnight ? 25 : level.cover ? 21 : 12
+    level.counters = level.cream ? CROISSANT + 1 : level.moons ? MOON + 1 : level.midnight ? 25 : level.cover ? 21 : 12
     level.live = cells.map((i) =>
-      level.mask ? level.mask[row(i)][col(i)] === "#" : Math.abs(col(i) - 3) * 2 < level.widths[row(i)]
+      level.mask ? level.mask[row(i)][col(i)] === "#" : Math.abs(col(i) - (n - 1) / 2) * 2 < level.widths[row(i)]
     )
   }
   function pending(g, jam = g.jam) {
@@ -266,17 +351,6 @@ const Bakery = (() => {
       ? "消除" + names[recipe.flavor] + "时" + effects.mirror + "。"
       : "用" + names[recipe.flavor] + "铺酱后，下一手复烤时" + effects[recipe.effect] + "。"
   }
-  const shapes = []
-  for (const i of cells) {
-    if (col(i) < 5) shapes.push([i, i + 1, i + 2])
-    if (row(i) < 5) shapes.push([i, i + n, i + 2 * n])
-    if (row(i) < 6 && col(i) < 6) shapes.push([i, i + 1, i + n, i + n + 1])
-  }
-  const local = cells.map((i) => shapes.filter((s) => s.includes(i)))
-  const adjacent = (i, j) => Math.abs(col(i) - col(j)) + Math.abs(row(i) - row(j)) === 1
-  const neighbors = cells.flatMap((i) =>
-    [i + 1, i + n].filter((j) => j < 49 && adjacent(i, j)).map((j) => [i, j])
-  )
   function random(g, max) {
     g.seed = (Math.imul(g.seed, 1664525) + 1013904223) >>> 0
     return Math.floor(g.seed / 4294967296 * max)
@@ -287,6 +361,7 @@ const Bakery = (() => {
     t[b] = x
   }
   function matches(t, cover) {
+    const { shapes } = layouts[Math.sqrt(t.length)]
     const groups = []
     for (const s of shapes) {
       const v = t[s[0]]
@@ -303,17 +378,11 @@ const Bakery = (() => {
     }
     return groups
   }
-  function special(ids) {
-    if (ids.length < 4) return null
-    const sameRow = ids.every((i) => row(i) === row(ids[0]))
-    const sameCol = ids.every((i) => col(i) === col(ids[0]))
-    if (sameRow || sameCol) return ids.length > 4 ? 8 : sameRow ? 6 : 11
-    return ids.length === 4 ? 9 : 7
-  }
   function turns(g) {
+    const { neighbors, local, cells, adjacent } = board(g)
     const t = g.tiles, order = levels[g.level].goals, choices = []
     for (const [a, b] of neighbors) {
-      if (g.cover?.[a] || g.cover?.[b] || t[a] < 0 || t[b] < 0 || t[a] === t[b] && food(t[a])) continue
+      if (g.cover?.[a] || g.cover?.[b] || t[a] === EGG || t[b] === EGG || t[a] < 0 || t[b] < 0 || t[a] === t[b] && food(t[a])) continue
       if (power(t[a]) || power(t[b])) {
         choices.push({ a, b, value: power(t[a]) && power(t[b]) ? 20 : 6 })
         continue
@@ -338,10 +407,11 @@ const Bakery = (() => {
     return choices.sort((x, y) => y.value - x.value)
   }
   function fill(g) {
+    const { cells, local } = board(g)
     const live = levels[g.level].live
     const kept = g.tiles
     do {
-      g.tiles = cells.map((i) => kept && g.cover?.[i] ? kept[i] : -1)
+      g.tiles = cells.map((i) => kept && (g.cover?.[i] || kept[i] === EGG || g.oven?.at === i) ? kept[i] : -1)
       for (const i of cells) {
         if (live[i] && g.tiles[i] < 0) {
           do {
@@ -372,17 +442,24 @@ const Bakery = (() => {
     if (level === 0 && seed === levels[0].seed) {
       g.tiles = "1354253204043445141131201055502012134014125013134".split("").map(Number)
     } else fill(g)
+    if (levels[level].lanes) {
+      supplyEggs(g)
+      if (!turns(g).length) fill(g)
+    }
+    if (levels[level].oven) {
+      g.oven = { at: -1, left: 0, burnt: 0, next: levels[level].lanes ? 2 + random(g, 3) : 0 }
+      heat(g, false)
+    }
     return g
   }
-  function reflect(i, axis) {
-    return axis === "x" ? i + 6 - 2 * col(i) : i + (6 - 2 * row(i)) * n
-  }
   function fold(g, axis) {
+    const { cells, reflect } = board(g)
     return cells.filter((i) =>
       !g.cover?.[i] && !g.cover?.[reflect(i, axis)] && food(g.tiles[i]) && reflect(i, axis) !== i && g.tiles[i] === g.tiles[reflect(i, axis)]
     )
   }
   function fall(g) {
+    const { cells, col, n } = board(g)
     const from = cells.slice(), t = g.tiles
     for (let x = 0; x < n; x++) {
       const line = cells.filter((i) => col(i) === x && levels[g.level].live[i] && !g.cover?.[i])
@@ -395,9 +472,82 @@ const Bakery = (() => {
     }
     return from
   }
-  const square = (i, r = 1) =>
-    cells.filter((j) => Math.abs(row(i) - row(j)) <= r && Math.abs(col(i) - col(j)) <= r)
+  function supplyEggs(g) {
+    const lv = levels[g.level], { col } = board(g)
+    const columns = g.tiles.flatMap((v, i) => v === EGG ? [col(i)] : [])
+    const choices = lv.lanes.filter((i) => !columns.includes(i) && food(g.tiles[i]) && !g.cover[i] && g.oven?.at !== i)
+    const added = [], wanted = Math.min(2, lv.goals[EGG] - g.got[EGG])
+    while (columns.length + added.length < wanted && choices.length) {
+      const [i] = choices.splice(random(g, choices.length), 1)
+      g.tiles[i] = EGG
+      added.push(i)
+    }
+    return added
+  }
+  function dropToBaskets(g, caught) {
+    const lv = levels[g.level], { n, cells } = board(g)
+    const t = g.tiles, from = cells.slice()
+    for (let x = 0; x < n; x++) {
+      let stack = []
+      for (let i = x; i < t.length; i += n) {
+        if (lv.live[i] && !g.cover[i]) stack.push(i)
+        if (!stack.length || lv.live[i + n] && !g.cover[i + n]) continue
+        const keep = stack.filter((j) => t[j] >= 0)
+        if (!lv.live[i + n]) {
+          while (t[keep.at(-1)] === EGG) {
+            caught.push({ from: keep.pop(), to: i })
+            g.got[EGG]++
+            g.score += 125
+          }
+        }
+        for (const at of stack.reverse()) {
+          const src = keep.pop()
+          from[at] = src ?? x - n
+          t[at] = src === undefined ? random(g, 6) : t[src]
+        }
+        stack = []
+      }
+    }
+    return from
+  }
+  function rotate(g, belt) {
+    const to = new Map(belt.map((i, k) => [i, belt[(k + 1) % belt.length]]))
+    const carry = (i) => to.get(i) ?? i
+    for (const values of [g.tiles, g.cover]) {
+      const last = values[belt.at(-1)]
+      for (let k = belt.length - 1; k > 0; k--) values[belt[k]] = values[belt[k - 1]]
+      values[belt[0]] = last
+    }
+    g.jam = g.jam.map(carry)
+    if (g.oven) g.oven.at = carry(g.oven.at)
+    return { tiles: g.tiles.slice(), cover: g.cover.slice(), jam: g.jam.slice(), oven: g.oven?.at }
+  }
+  function cool(g) {
+    g.oven.at = -1
+    g.oven.left = 0
+    g.oven.next = g.used + 4 + random(g, 3)
+  }
+  function heat(g, tick) {
+    const oven = g.oven, lv = levels[g.level]
+    if (oven.at >= 0) {
+      if (tick && --oven.left === 0) {
+        const burnt = oven.at
+        oven.burnt++
+        cool(g)
+        return { burnt }
+      }
+    } else if (g.used >= oven.next && g.got[CROISSANT] + oven.burnt < 2) {
+      const choices = board(g).cells.filter((i) =>
+        i < lv.size && food(g.tiles[i]) && !g.cover[i])
+      if (choices.length) {
+        oven.at = choices[random(g, choices.length)]
+        oven.left = lv.oven
+        return { fresh: oven.at }
+      }
+    }
+  }
   function blast(g, hit, a, b, visited, beams) {
+    const { cells, row, col, square } = board(g)
     const t = g.tiles, goals = levels[g.level].goals
     const add = (i) => {
       if (t[i] >= 0) hit.add(i)
@@ -435,6 +585,7 @@ const Bakery = (() => {
     }
   }
   function shock(g, hit) {
+    const { cells, n, adjacent } = board(g)
     const cracks = []
     if (!g.cover) return cracks
     const lv = levels[g.level]
@@ -464,6 +615,7 @@ const Bakery = (() => {
     return cracks
   }
   function grow(g) {
+    const { cells, adjacent } = board(g)
     const lv = levels[g.level]
     const active = cells.filter((i) => g.cover[i] === DOUGH)
     if (!active.length || active.length >= lv.cap) return
@@ -477,12 +629,13 @@ const Bakery = (() => {
     }
   }
   function play(input, action) {
+    const { cells, row, adjacent, reflect, special, square } = board(input)
     if (input.status !== "playing") return null
     const g = structuredClone(input), lv = levels[g.level], t = g.tiles
     const { a, b = a, tool } = action, active = power(t[a]) || power(t[b])
-    if (g.cover?.[a] || g.cover?.[b]) return null
+    if (g.cover?.[a] || g.cover?.[b] || !tool && (t[a] === EGG || t[b] === EGG)) return null
     const frames = []
-    let groups = [], manual = []
+    let groups = [], manual = [], moved = false
     if (tool === "pin" && g.pin && lv.live[a]) {
       manual = cells.filter((i) => row(i) === row(a) && lv.live[i])
       g.pin--
@@ -492,6 +645,8 @@ const Bakery = (() => {
       g.fold--
     } else if (!tool && lv.live[a] && lv.live[b] && (adjacent(a, b) || a === b && active)) {
       swap(t, a, b)
+      if (g.oven?.at === a) g.oven.at = b
+      else if (g.oven?.at === b) g.oven.at = a
       if (active) manual = [a, b].filter((i) => power(t[i]))
       groups = matches(t, g.cover)
       if (!manual.length && !groups.length) return null
@@ -518,6 +673,7 @@ const Bakery = (() => {
       }
       const before = t.slice(), visited = new Set(), beams = []
       blast(g, hit, first && !tool ? a : -1, first && !tool ? b : -1, visited, beams)
+      if (lv.lanes) for (const i of hit) if (t[i] === EGG) hit.delete(i)
       let bun = -1, count = 0, bonus = false, stamps = []
       if (first) {
         const old = g.jam, recipe = g.recipe
@@ -544,6 +700,7 @@ const Bakery = (() => {
           g.jam = [...new Set(g.jam.concat(copy.filter((i) => lv.live[i] && !g.cover?.[i])))]
         }
       }
+      if (lv.lanes) for (const i of hit) if (t[i] === EGG) hit.delete(i)
       const cracks = shock(g, hit)
       for (const i of hit) {
         if (food(t[i])) g.got[t[i]]++
@@ -551,13 +708,21 @@ const Bakery = (() => {
       }
       for (const [i, v] of gifts) t[i] = v
       g.score += hit.size * 10 * (frames.length + 1) + count * 100 + gifts.length * 25
-      const from = fall(g)
+      const caught = [], ovenBefore = g.oven?.at
+      if (g.oven && hit.has(ovenBefore)) {
+        g.got[CROISSANT]++
+        cool(g)
+      }
+      if (lv.cream) for (const c of cracks) g.cover[c.i] = 0
+      const from = lv.lanes ? dropToBaskets(g, caught) : fall(g)
+      if (g.oven?.at >= 0) g.oven.at = from.indexOf(g.oven.at)
       for (const { i, layer } of cracks) {
         if (layer === TIN) {
           if (g.got[23] === lv.knocks) lv.tin.forEach((j) => g.cover[j] = 0)
-        } else g.cover[i] -= layer
+        } else if (layer !== CREAM) g.cover[i] -= layer
       }
       frames.push({
+        ...(lv.cream && { caught, ovenBefore, ovenAfter: g.oven?.at, jam: g.jam.slice() }),
         cracks,
         beams,
         stamps,
@@ -575,7 +740,14 @@ const Bakery = (() => {
       })
       manual = []
       groups = matches(t, g.cover)
+      if (lv.belt && !tool && !moved && (!groups.length || frames.length === 60)) {
+        moved = true
+        frames.at(-1).shift = rotate(g, lv.belt)
+        groups = matches(t, g.cover)
+      }
     } while (groups.length && frames.length < 60)
+    if (lv.lanes) frames.at(-1).arrivals = supplyEggs(g)
+    if (g.oven) frames.at(-1).heat = heat(g, !tool)
     if (groups.length || !turns(g).length) {
       fill(g)
       frames.at(-1).reshuffled = true
@@ -602,12 +774,32 @@ const Bakery = (() => {
       const first = g.used === 0 ? { a: 31, b: 24 } : { a: 25, b: 24 }
       if (g.used === 0 || g.used === 1 && g.jam.includes(24)) options.unshift(first)
     }
-    let fallback, priority = -1
+    let fallback, priority = -Infinity
     const clearing = g.cover?.some(Boolean)
     for (const { a, b, value } of options) {
       const result = play(g, { a, b })
       if (!result) continue
       const frame = result.frames[0]
+      if (levels[g.level].cream) {
+        const next = result.g, lv = levels[g.level]
+        let score = 0
+        for (const [id, goal] of Object.entries(lv.goals)) {
+          const diff = Math.min(goal, next.got[id]) - Math.min(goal, g.got[id])
+          score += diff * (+id === EGG ? 400 : +id === CLOUD ? 45 : +id === 10 ? 50 : 6)
+        }
+        if (lv.lanes) {
+          const depth = (game) => game.tiles.reduce((sum, v, i) => sum + (v === EGG ? board(g).row(i) : 0), 0)
+          score += 17 * (depth(next) - depth(g))
+        }
+        if (g.oven?.at >= 0 && next.got[CROISSANT] > g.got[CROISSANT]) score += 90 + 400 / g.oven.left
+        score += value + (next.status === "won" ? 10000 : 0)
+        if (score > priority) {
+          priority = score
+          fallback = { a, b, area: frame.hit.slice(0, 6), rebake: !!frame.count, cracks: frame.cracks.length,
+            eggs: next.got[EGG] - g.got[EGG], rescue: next.got[CROISSANT] > g.got[CROISSANT] }
+        }
+        continue
+      }
       if (g.lit) {
         const ready = pending(result.g)
         const score = frame.stamps.length * 200 + ready.length * 60 + value + (frame.count ? 6 : 0)
@@ -638,13 +830,11 @@ const Bakery = (() => {
   function stars(g) {
     if (g.status !== "won") return 0
     const saved = levels[g.level].steps - g.used
-    return saved >= 5 ? 3 : saved >= 2 ? 2 : 1
+    const earned = saved >= 5 ? 3 : saved >= 2 ? 2 : 1
+    return g.oven?.burnt ? Math.max(1, earned - 1) : earned
   }
   return {
-    n,
-    cells,
-    col,
-    row,
+    ...layouts[7], board, layouts, CREAM, CLOUD, EGG, BASKET, CROISSANT,
     names,
     ROPE, ICE, TIN, DOUGH, MOON, pending, coating, remaining, complete, kind, prizes,
     food,
@@ -657,10 +847,7 @@ const Bakery = (() => {
     describe,
     matches,
     turns,
-    adjacent,
-    special,
     fold,
-    reflect,
     start,
     play,
     stars,

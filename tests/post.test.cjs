@@ -184,3 +184,26 @@ test("身份切换后不授权，未确认的寄件和过期件不进入寄件�
   client.rows.at(-1).expires_at = 0
   assert.equal((await sender.list(true)).entries.length, 0)
 })
+
+test("规则 1 保留旧图，规则 2 接受九列与新机制，拒绝跨版本、越界和损坏的烤箱", () => {
+  assert.equal(letter.rules, 1)
+  for (const goal of ["egg", "oven", "two"]) {
+    const [card] = P.candidates(B.start(), [], P.rules("", goal, 2, "none", 9), 0)
+    const large = Post.create(card, "晨光小纸条", "请帮忙！")
+    assert.equal(large.rules, 2)
+    const read = Post.unpack(Post.embed(png, large))
+    assert.deepEqual(read, large)
+    assert.ok(read.card.paths.some((p) => p.some((m) => m.a >= 49)))
+    assert.ok(P.replay(read.card, read.card.paths[0]).solved)
+    for (const change of [
+      (v) => v.rules = 1,
+      (v) => v.card.paths[0][0].a = 81,
+      (v) => v.card.start.oven = { at: 85, burnt: 0, left: 8, next: 0 },
+    ]) {
+      const bad = structuredClone(large)
+      change(bad)
+      assert.throws(() => Post.parse(JSON.stringify(bad)))
+    }
+  }
+  assert.throws(() => Post.parse(JSON.stringify({ ...letter, rules: 2 })))
+})

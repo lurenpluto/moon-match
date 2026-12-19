@@ -4,9 +4,9 @@ const B = require("../web/engine.js")
 
 const first = { a: 31, b: 24 }, second = { a: 25, b: 24 }
 function stable(g) {
-  assert.equal(g.tiles.length, 49)
-  for (const i of B.cells) {
-    if (B.levels[g.level].live[i]) assert.ok(B.food(g.tiles[i]) || B.power(g.tiles[i]))
+  assert.equal(g.tiles.length, B.board(g).cells.length)
+  for (const i of B.board(g).cells) {
+    if (B.levels[g.level].live[i]) assert.ok(B.food(g.tiles[i]) || B.power(g.tiles[i]) || g.tiles[i] === B.EGG)
     else assert.equal(g.tiles[i], -1)
   }
   assert.deepEqual(B.matches(g.tiles, g.cover), [])
@@ -114,7 +114,7 @@ test("全部固定开局逐手复跑均能完成订单", () => {
     let g = B.start(index)
     while (g.status === "playing") {
       stable(g)
-      const a = index === 0 && g.used === 0 ? first : index === 0 && g.used === 1 ? second : B.turns(g)[0]
+      const a = index === 0 && g.used === 0 ? first : index === 0 && g.used === 1 ? second : level.cream ? B.hint(g) : B.turns(g)[0]
       g = B.play(g, a).g
     }
     assert.equal(g.status, "won", level.name)

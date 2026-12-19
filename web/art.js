@@ -18,7 +18,7 @@ const Art = (() => {
   ]
   const sizes = [.82, .87, .82, .86, .8, .82, .93, .88, .91, .91, .89, .9]
   async function load() {
-    await Promise.all(["pantry", "friends", "night", "dawn", "logo", "midnight", "cream", "mailbox"].map(async (key) => {
+    await Promise.all(["pantry", "friends", "night", "dawn", "logo", "midnight", "cream", "mailbox", "workshop"].map(async (key) => {
       const img = new Image()
       img.src = window.moonArt?.[key] ?? "art/" + key + ".png"
       await img.decode()
@@ -194,6 +194,14 @@ const Art = (() => {
       canvas.setAttribute("aria-hidden", "true")
       return canvas
     }
+    if (id >= Bakery.CLOUD) {
+      const k = [Bakery.EGG, Bakery.BASKET, Bakery.CROISSANT, Bakery.CLOUD].indexOf(id)
+      const s = photos.workshop.naturalWidth / 2
+      c.imageSmoothingQuality = "high"
+      c.drawImage(photos.workshop, (k % 2) * s, Math.floor(k / 2) * s, s, s, 0, 0, size, size)
+      canvas.setAttribute("aria-hidden", "true")
+      return canvas
+    }
     if (id >= 22) {
       const [x, y, w, h] = midnight[id === 28 ? 27 : id]
       const s = (overlay ? 1 : .95) * size / Math.max(w, h)
@@ -216,22 +224,119 @@ const Art = (() => {
     canvas.setAttribute("aria-hidden", "true")
     return canvas
   }
+  let rosette
+  function cloud(links, index) {
+    const tile = document.createElement("canvas")
+    tile.width = tile.height = 164
+    const c = tile.getContext("2d")
+    c.scale(1.64, 1.64)
+    const count = links.filter(Boolean).length
+    const x = 50 + (links[0] - links[2]) * 19 + (!links[0] && !links[2] ? (index % 2 ? 10 : -10) : 0)
+    const y = 51 + (links[1] - links[3]) * 18 + (!links[1] && !links[3] ? (index % 2 ? 9 : -8) : 0)
+    const r = count >= 3 ? 39 : 25 + index % 6
+    const cream = new Path2D()
+    function lobe(x, y, radius) {
+      cream.moveTo(x + radius, y)
+      cream.arc(x, y, radius, 0, Math.PI * 2)
+    }
+    lobe(x, y, r)
+    for (let k = 0; k < 4; k++) {
+      const angle = k * Math.PI / 2
+      const dx = Math.cos(angle), dy = Math.sin(angle)
+      if (links[k]) {
+        for (let j = 1; j <= 4; j++) {
+          const t = j / 4
+          lobe(x + (50 + dx * 51 - x) * t, y + (50 + dy * 51 - y) * t, 29 + 4 * Math.sin(t * Math.PI))
+        }
+      } else {
+        const a = angle + .32 + (index % 4) * .15
+        lobe(x + Math.cos(a) * r * .76, y + Math.sin(a) * r * .76, 15)
+      }
+    }
+    const shade = c.createLinearGradient(0, 5, 0, 96)
+    shade.addColorStop(0, "#fff9e7")
+    shade.addColorStop(.62, "#fff4d6")
+    shade.addColorStop(1, "#efbf91")
+    c.shadowColor = "#9a522c"
+    c.shadowBlur = 4
+    c.shadowOffsetY = 3
+    c.fillStyle = shade
+    c.fill(cream)
+    c.shadowColor = "transparent"
+    const size = r * 2.22
+    c.translate(x, y - 2)
+    c.rotate((index % 7 - 3) * .115)
+    rosette ??= sprite(Bakery.CLOUD)
+    c.drawImage(rosette, -size / 2, -size / 2, size, size)
+    tile.setAttribute("aria-hidden", "true")
+    return tile
+  }
+  function rail(lv) {
+    const canvas = document.createElement("canvas")
+    canvas.className = "rail"
+    canvas.width = canvas.height = lv.size * 110
+    const c = canvas.getContext("2d")
+    const { col, row } = Bakery.layouts[lv.size]
+    const [x, y, xmax, ymax] = lv.loop
+    c.scale(1.1, 1.1)
+    const path = new Path2D()
+    path.roundRect(x * 100 + 50, y * 100 + 50, (xmax - x) * 100, (ymax - y) * 100, 37)
+    for (const [color, width] of [["#434356", 101], ["#ffdf99", 96], ["#584d5c", 90], ["#8896a0", 85]]) {
+      c.lineWidth = width
+      c.strokeStyle = color
+      c.stroke(path)
+    }
+    const metal = c.createLinearGradient(0, -42, 0, 42)
+    for (const [offset, color] of [[0, "#d3e8eb"], [.2, "#97b2bb"], [.72, "#8991a6"], [1, "#586278"]]) {
+      metal.addColorStop(offset, color)
+    }
+    for (const [k, i] of lv.belt.entries()) {
+      const next = lv.belt[(k + 1) % lv.belt.length]
+      c.save()
+      c.translate(col(i) * 100 + 50, row(i) * 100 + 50)
+      c.rotate(Math.atan2(row(next) - row(i), col(next) - col(i)))
+      const pad = new Path2D()
+      pad.roundRect(-47, -42, 94, 84, 15)
+      c.fillStyle = metal
+      c.fill(pad)
+      c.lineWidth = 3
+      c.strokeStyle = "#505367"
+      c.stroke(pad)
+      c.fillStyle = "#fff2ce"
+      for (const x of [-35, 35]) for (const y of [-33, 33]) {
+        c.beginPath()
+        c.arc(x, y, 3, 0, Math.PI * 2)
+        c.fill()
+      }
+      const arrow = new Path2D("M41 -15 L54 0 L41 15")
+      c.lineJoin = c.lineCap = "round"
+      for (const [color, width] of [["#68452b", 11], ["#ffdf73", 6]]) {
+        c.strokeStyle = color
+        c.lineWidth = width
+        c.stroke(arrow)
+      }
+      c.restore()
+    }
+    return canvas
+  }
   function contour(live) {
+    const n = Math.sqrt(live.length), stride = n + 1
+    const { row, col, cells } = Bakery.layouts[n]
     const edges = new Map()
     const edge = (a, b) => edges.set(a, b)
-    for (const i of Bakery.cells) {
+    for (const i of cells) {
       if (live[i]) {
-        const a = Bakery.row(i) * 8 + Bakery.col(i)
-        if (!live[i - 7]) edge(a, a + 1)
-        if (i % 7 === 6 || !live[i + 1]) edge(a + 1, a + 9)
-        if (!live[i + 7]) edge(a + 9, a + 8)
-        if (i % 7 === 0 || !live[i - 1]) edge(a + 8, a)
+        const a = row(i) * stride + col(i)
+        if (!live[i - n]) edge(a, a + 1)
+        if (col(i) === n - 1 || !live[i + 1]) edge(a + 1, a + stride + 1)
+        if (!live[i + n]) edge(a + stride + 1, a + stride)
+        if (col(i) === 0 || !live[i - 1]) edge(a + stride, a)
       }
     }
     const start = edges.keys().next().value, corners = []
     let k = start
     do {
-      corners.push([50 + k % 8 * 900 / 7, 50 + Math.floor(k / 8) * 900 / 7])
+      corners.push([50 + k % stride * 900 / n, 50 + Math.floor(k / stride) * 900 / n])
       k = edges.get(k)
     } while (k !== start)
     const path = new Path2D()
@@ -285,17 +390,19 @@ const Art = (() => {
     ctx.clip(p)
     ctx.fillStyle = gradient(light, dark)
     ctx.fillRect(0, 0, 1000, 1000)
-    const unit = 900 / 7
+    const { col, row, cells } = Bakery.layouts[lv.size]
+    const unit = 900 / lv.size
     ctx.fillStyle = "#fff8cf28"
-    for (const i of Bakery.cells) {
-      if (i % 2 === 0) ctx.fillRect(50 + Bakery.col(i) * unit, 50 + Bakery.row(i) * unit, unit, unit)
+    for (const i of cells) {
+      if (i % 2 === 0) ctx.fillRect(50 + col(i) * unit, 50 + row(i) * unit, unit, unit)
     }
     layer(29, deep + "44", 5)
     layer(13, deep + "68", 4)
     layer(7, deep + "88", 2)
+    if (lv.belt && canvas.id !== "frame") ctx.drawImage(rail(lv), 50, 50, 900, 900)
     if (lv.moons && canvas.id !== "frame") {
       const mark = moon("waiting")
-      for (const i of lv.moons) ctx.drawImage(mark, 50 + Bakery.col(i) * unit, 50 + Bakery.row(i) * unit, unit, unit)
+      for (const i of lv.moons) ctx.drawImage(mark, 50 + col(i) * unit, 50 + row(i) * unit, unit, unit)
     }
     ctx.restore()
   }
@@ -345,7 +452,7 @@ const Art = (() => {
     c.save()
     rect(47, 47, 484, 706, 24, "#503269")
     c.clip()
-    const sky = lv.moons ? photos.dawn : photos.night
+    const sky = lv.moons || lv.cream ? photos.dawn : photos.night
     const crop = sky.naturalHeight * 484 / 706
     c.drawImage(sky, (sky.naturalWidth - crop) / 2, 0, crop, sky.naturalHeight, 47, 47, 484, 706)
     const shade = c.createLinearGradient(0, 350, 0, 760)
@@ -371,7 +478,7 @@ const Art = (() => {
     c.drawImage(sprite(lv.guest + 12, 540), 62, 185, 447, 447)
     c.drawImage(sprite(10, 240), 315, 464, 185, 185)
     if (card.goal === "two") c.drawImage(sprite(10, 200), 204, 504, 153, 153)
-    label(meta.guest + "的烤盘", 289, 712, 41, "#fff6d9", 427, "center")
+    label(meta.guest + "的 " + meta.size + "×" + meta.size + " 烤盘", 289, 712, 41, "#fff6d9", 427, "center")
     c.restore()
     label("月光邮局", 581, 128, 56, "#994234", 320)
     label("M O O N   P O S T", 586, 172, 24, "#a76447", 329)
@@ -404,5 +511,5 @@ const Art = (() => {
     canvas.setAttribute("aria-label", card.title + " · " + meta.guest + " · " + message)
     return canvas
   }
-  return { load, sprite, connected, frame, moon, morning, postcard, cream: () => photos.cream.cloneNode(), mailbox: () => photos.mailbox.cloneNode() }
+  return { load, sprite, cloud, rail, connected, frame, moon, morning, postcard, cream: () => photos.cream.cloneNode(), mailbox: () => photos.mailbox.cloneNode() }
 })()

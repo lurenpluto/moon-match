@@ -1,6 +1,6 @@
 # 月光消消乐 · 美术记录
 
-使用 Codex 内置 imagegen 生成九张 PNG。美术参考为用户提供的《月亮面包房》局部截图，取牛奶瓶、黄油与面粉袋的质感。游戏只读取项目内的素材。烤盘由 Canvas 计算轮廓，普通食材保持透明底，粉红层表示烤痕，亮框用来标出选择和提示。
+使用 Codex 内置 imagegen 生成十张 PNG。美术参考为用户提供的《月亮面包房》局部截图，取牛奶瓶、黄油与面粉袋的质感。游戏只读取项目内的素材。烤盘由 Canvas 计算轮廓，普通食材保持透明底，粉红层表示烤痕，亮框用来标出选择和提示。
 
 棋子图集四列三行，独立切片坐标在 `web/art.js` 的 `clips`。人物图集三列两行，依次为草莓兔、花尾狐狸、雨衣鸭、滑轮鼠、背篓熊、蓝莓冻双胞胎。滑轮鼠也在田字消中出场。烤箱图标预留给后续关卡。
 
@@ -12,7 +12,22 @@
 
 月光邮局的红色邮筒使用独立的透明立绘。游戏将它画在邮票上，也用作选关入口。卡面沿用动物与夹心包图集，背景随烤盘切换清晨和雪夜。航空信封的双色条纹、月牙、邮戳和留言由 `web/art.js` 在本机绘制。
 
+第三章共用清晨背景。透明图集 `workshop.png` 为两行两列，上排是月亮蛋与空提篮，下排是牛角包与香草奶油。奶油按四邻连通情况绘制不同厚度的边缘，金属轨道和方向箭头由 Canvas 按实际棋盘尺寸绘制。红色倒计时覆盖在食材的右上角，保留食材本来的形状与颜色。
+
 ## 最终提示词
+
+### web/art/workshop.png
+
+透明背景开关为 `true`。
+
+```text
+Draw a single square, transparent-background 2 by 2 GAME SPRITE ATLAS for an original cozy moonlit bakery match-three game. The entire image has exactly four isolated, separate objects, one centered in each equal square quadrant, evenly sized, perfectly centered at (25%,25%), (75%,25%), (25%,75%), (75%,75%). Leave clear transparent margins 12% inside each quadrant so every icon is fully separate, never crossing a midline. No tiles, no backing, no ground, no drop shadow, no divider lines, no frames, no writing, no numbers, no watermark.
+Top left: ONE unbroken plump upright pale ivory hen's egg with subtle warm caramel speckles at its bottom, luminous white gloss and a tiny gold crescent moon pattern, clean recognizable smooth eggshell. No nest.
+Top right: an EMPTY short broad oval honey golden woven wicker egg basket viewed from slightly above, inviting open top, short curved woven handle behind, a little red gingham cloth tucked over the lip. NO eggs.
+Bottom left: ONE conspicuously crescent-shaped, curved freshly baked golden-orange croissant with distinct flaky folded layers, buttery highlights and rich toasted russet ends, outer tips curled upward, no plate, no numbers.
+Bottom right: a single luscious, sculpted piped rosette dollop of thick vanilla whipped cream with a curled tip, luxurious glossy ivory ridges and soft honey cream shadows, no plate, no garnish.
+All four large, chunky silhouettes, rendered with a polished cute painterly 2.5D style like a high-end bakery game. Warm dark caramel contours with precise edge detail, creamy warm colors with bright highlights from top left and soft ambient occlusion. Clear, cheerful and delicious. Readable at tiny icon size. All 4 sprites isolated on true transparent alpha.
+```
 
 ### web/art/mailbox.png
 
@@ -91,9 +106,20 @@ Bottom row from left to right: (1) little blue gray field mouse with two huge ro
 Use case: logo-brand. Create an original professional Chinese title LOGOTYPE for a premium cute woodland bakery puzzle game. Very wide horizontal canvas 3:1, true transparent background. Render ONLY these exact FIVE Chinese characters, very legible, big and bold in ONE horizontal line left to right: "月光消消乐". Both 消 characters must be present. A dimensional hand-lettered title with fat plump rounded letters made of softly baked golden honey brioche with ivory cream highlights and a chocolate-brown bevel edge. Very clear frontal Chinese strokes. Tiny single red strawberry with green leaf tucked at the top between the last two characters, a little golden crescent croissant motif and two tiny star-shaped cookies over the first two characters. Warm honey gold and ivory, rich dark cocoa border. Silhouetted 2.5D painterly cartoon game logo with glossy delicious texture. Centered horizontally, fill the width, only a little transparent margin. NO panel, banner, sign, frame, no white trim, no subtitle or extra text, no backdrop or scene, no mascot, no Roman letters.
 ```
 
-### web/icon.png
+### assets/icon-original.png
 
-透明背景开关为 `false`。
+透明背景开关为 `false`。保留 1254×1254 的高清原图。0.5.1 起，桌面、网页和单文件版使用 256×256 的索引色 PNG，文件大小从 2,747,989 字节减到 46,463 字节。图标地址的 `v` 参数取小图 SHA-256 的前八位，保证替换图标后会使用新地址。
+
+仅在更换原图时需要重新导出。使用本机 BuckyOS 已有的 FFmpeg，从项目根目录运行以下命令。完成后将输出摘要的前八位同步到 `dapp_meta/app.json` 的 `presentation.links.app_icon_url` 和 `web/index.html` 的图标链接。打包时会检查这两处。
+
+```bash
+"${BUCKYOS_ROOT:-/opt/buckyos}/tools/bin/ffmpeg" -i assets/icon-original.png \
+  -vf 'scale=256:256:flags=lanczos,split[a][b];[a]palettegen=max_colors=256:reserve_transparent=0[pal];[b][pal]paletteuse=dither=sierra2_4a' \
+  -frames:v 1 -compression_level 9 web/icon.png
+sha256sum web/icon.png
+```
+
+原图提示词如下。
 
 ```text
 Use case: logo-brand. Square full bleed small mobile game app icon, no rounded mask. A single adorable chubby white bunny bakery chef with huge dark eyes, little pink cheeks, a chef hat between two pink ears, a tiny strawberry bow and red neckerchief, holding one very large golden star-shaped buttery cookie with a strawberry. All elements close up, iconic silhouette fills center 90% of canvas. Cute layered 2.5D illustrated casual game art, rich texture, cocoa outlines, buttery highlights. Deep midnight sapphire sky with a glowing crescent moon and a few stars behind bunny. Warm soft light, sharp focal point, highly legible at 60px, NO text, no numbers, no logos, no frame.

@@ -14,14 +14,14 @@ const MoonPost = ((Sync) => {
     if (!validTitle(title) || !text(message, 60) ||
       source.start?.recipe && !text(source.start.recipe.name, 16)) throw Error("text")
     const card = Sync.favorite(source, title)
-    return { type: "moon-match.postcard", version: 1, rules: 1, card, message: message.trim() }
+    return { type: "moon-match.postcard", version: 1, rules: card.start.level >= 20 ? 2 : 1, card, message: message.trim() }
   }
   function parse(raw) {
     if (typeof raw !== "string" || encoder.encode(raw).length > maxBody) throw Error("size")
     let data
     try { data = JSON.parse(raw) } catch { throw Error("invalid") }
     if (data?.type !== "moon-match.postcard") throw Error("invalid")
-    if (data.version !== 1 || data.rules !== 1) throw Error("version")
+    if (data.version !== 1 || ![1, 2].includes(data.rules)) throw Error("version")
     try {
       const letter = create(data.card, data.card.title, data.message)
       if (!Sync.equal(letter, data)) throw Error()

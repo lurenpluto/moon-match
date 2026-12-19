@@ -175,7 +175,7 @@ function MoonOffice({ el, btn, group, open, memo, scene, mail, album, keep, star
       solutions.append(steps)
     }
     details.append(scene({ game: card.start }), el("h3", "", card.title),
-      note(meta.tray + "盘 · " + (card.start.recipe?.name || "经典烘焙")), solutions)
+      note(meta.size + "×" + meta.size + " " + meta.tray + "盘 · " + (card.start.recipe?.name || "经典烘焙")), solutions)
     const flip = btn("翻到背面", () => {
       face.hidden = !face.hidden
       details.hidden = !face.hidden

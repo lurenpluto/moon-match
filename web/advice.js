@@ -10,7 +10,7 @@ const BakerTips = ((B) => {
   }
   const effectOf = (id) => id === 27 ? "切开一整行" : id === 28 ? "切开一整列" : equipment[B.kind(id)][1]
   function direction(a, b) {
-    return B.row(a) === B.row(b) ? a < b ? "右" : "左" : a < b ? "下" : "上"
+    return Math.abs(a - b) === 1 ? a < b ? "右" : "左" : a < b ? "下" : "上"
   }
   function combination(x, y) {
     if (x === 8 || y === 8) return "清空整盘"
@@ -24,6 +24,7 @@ const BakerTips = ((B) => {
     return "夹心包 × " + frame.count
   }
   function describe(g, i, action, frame, stage, selected) {
+    const board = B.board(g)
     const { a, b } = action, x = g.tiles[a], y = g.tiles[b]
     const combo = B.power(x) && B.power(y)
     const move = a === i ? "向" + direction(a, b) + "滑" : "把" + direction(b, a) + "边的" + B.names[x] + "移到这里"
@@ -33,9 +34,9 @@ const BakerTips = ((B) => {
     const groups = B.matches(frame.before, g.cover).sort((p, q) => q.length - p.length)
     const group = (stage === "assist" && groups.find((ids) => ids.includes(i))) ||
       groups.find((ids) => ids.includes(frame.bun)) || groups[0]
-    const gift = group && B.special(group)
+    const gift = group && board.special(group)
     const shape = gift != null ? equipment[gift][0] :
-      group && B.row(group[0]) === B.row(group[1]) ? "横排三消" : "竖排三消"
+      group && board.row(group[0]) === board.row(group[1]) ? "横排三消" : "竖排三消"
     const goals = B.levels[g.level].goals
     const food = group && frame.before[group[0]]
     const left = (goals[food] || 0) - g.got[food]
@@ -75,7 +76,7 @@ const BakerTips = ((B) => {
     }
     if (stage === "assist") {
       badge = "留在原位"
-      text = "不用动这枚。第 " + (B.row(a) + 1) + " 行第 " + (B.col(a) + 1) + " 列的" +
+      text = "不用动这枚。第 " + (board.row(a) + 1) + " 行第 " + (board.col(a) + 1) + " 列的" +
         B.names[x] + "向" + direction(a, b) + "滑，就能和它一起消。"
     }
     if (gift != null && bun && stage !== "guide") text += "还能做出" + B.names[gift] + "。"
@@ -86,14 +87,21 @@ const BakerTips = ((B) => {
   }
   function advice(g, i, { stage, hint, tool, axis, selected = -1 } = {}) {
     if (g.status !== "playing" || !B.levels[g.level].live[i]) return null
-    const id = g.tiles[i]
+    const id = g.tiles[i], board = B.board(g)
+    if (id === B.EGG && tool !== "pin") {
+      const below = board.cells.filter((j) => j > i && board.col(i) === board.col(j) && B.levels[g.level].live[j])
+      return { badge: "送进篮子", symbol: B.BASKET, breaks: below, label: "下方还有", value: below.length + " 格",
+        text: "鸡蛋不能交换，也不会被炸碎。消掉正下方的点心和奶油，落到篮子就收好啦！" }
+    }
     if (g.cover?.[i]) {
       const layer = g.cover[i]
       const level = B.levels[g.level]
       const border = layer === B.TIN ? level.tin : [i]
-      const area = B.cells.filter((j) => level.live[j] && !g.cover[j] && border.some((k) => B.adjacent(k, j)))
+      const area = board.cells.filter((j) => level.live[j] && !g.cover[j] && border.some((k) => board.adjacent(k, j)))
       if (layer >= B.ROPE) {
         const symbol = B.coating(layer), badge = B.names[symbol]
+        if (layer === B.CREAM) return { area, symbol, badge, label: "相邻消除一次", value: "化开奶油",
+          text: "露出半边的食材也被奶油粘住了。在上下左右消除一次，或用设备扫过就能解开。" }
         if (layer === B.TIN) return { area, symbol, badge: "神秘礼盒", label: "整盒共享进度", value: "还差 " + (level.knocks - g.got[23]) + " 次",
           text: "沿任一边消除或用设备直击。每轮算一次，连消还能再敲一次。" }
         if (layer === B.DOUGH) return { area, symbol, badge, label: "发酵上限", value: B.remaining(level, 24, g.got, g.cover) + " / " + level.cap,
@@ -109,21 +117,21 @@ const BakerTips = ((B) => {
         value: layer === 3 ? "还剩糖丝" : "解开食材", symbol: layer === 1 ? 19 : 20 }
     }
     if (tool === "fold" && g.fold) {
-      const pairs = B.fold(g, axis), partner = B.reflect(i, axis)
+      const pairs = B.fold(g, axis), partner = board.reflect(i, axis)
       const way = axis === "x" ? "左右" : "上下"
       if (!pairs.includes(i)) return { badge: "未配对", text: "只消除对折后重合的相同食材。这格不会直接配对。", label: way + "折叠", value: pairs.length / 2 + " 对" }
       const action = { tool: axis }, frame = B.play(g, action).frames[0]
-      const where = axis === "x" ? (B.col(partner) + 1) + " 列" : (B.row(partner) + 1) + " 行"
+      const where = axis === "x" ? (board.col(partner) + 1) + " 列" : (board.row(partner) + 1) + " 行"
       return { action, badge: "对折搭档", area: [i, partner],
         text: way + "对折后，和第 " + where + " 的" + B.names[id] + "重合，不扣步。",
         label: way + "消 " + pairs.length / 2 + " 对", value: bake(g, frame) || "免费折叠", symbol: frame.count ? 10 : 8 }
     }
     if (tool === "pin" && g.pin) {
       const action = { tool, a: i }, frame = B.play(g, action).frames[0]
-      return { action, area: frame.hit, badge: "擀一行", text: "点这里擀掉第 " + (B.row(i) + 1) + " 行。每关免费一次，不扣步。",
+      return { action, area: frame.hit, badge: "擀一行", text: "点这里擀掉第 " + (board.row(i) + 1) + " 行。每关免费一次，不扣步。",
         label: "首轮 " + frame.hit.length + " 格", value: bake(g, frame) || "整行消除", symbol: frame.count ? 10 : 6 }
     }
-    if (selected >= 0 && B.adjacent(selected, i)) {
+    if (selected >= 0 && board.adjacent(selected, i)) {
       const action = { a: selected, b: i }, frame = B.play(g, action)?.frames[0]
       if (frame) return describe(g, i, action, frame, "", true)
       return { badge: "换个方向", text: "这两格交换后连不起来。试试凑成一排三个，或一个田字。", label: "无效交换", value: "不扣步" }
@@ -176,6 +184,7 @@ const BakerTips = ((B) => {
       label: "同类食材", value: "三个连成线", pattern: [0, 1, 2] }
   }
   function stampTool(g) {
+    const board = B.board(g)
     const [i] = B.pending(g)
     if (i == null) return
     if (g.fold) {
@@ -184,11 +193,18 @@ const BakerTips = ((B) => {
         if (area.length) return { tool: "fold", axis, area, label: axis === "x" ? "左右折叠" : "上下折叠" }
       }
     }
-    if (g.pin) return { tool: "pin", area: [i], label: "擀第 " + (B.row(i) + 1) + " 行" }
+    if (g.pin) return { tool: "pin", area: [i], label: "擀第 " + (board.row(i) + 1) + " 行" }
   }
   function explain(g, i, context) {
     const plan = context?.stage === "guide" && context.hint?.guideTool
     const info = advice(g, i, plan || context)
+    if (info && g.oven?.at === i) {
+      info.badge = "出炉还剩 " + g.oven.left + " 步"
+      info.text = "和" + B.names[g.tiles[i]] + "一起消，或用设备救出牛角包。" + (info.action ? info.text : "烤糊全关最多少一星。")
+      info.symbol = B.CROISSANT
+    } else if (info && B.levels[g.level].belt?.includes(i)) {
+      info.text += " 走一步，沿箭头转一格。"
+    }
     if (g.lit && info) {
       const result = info.action && B.play(g, info.action)
       const stamps = result?.frames[0].stamps
@@ -218,6 +234,8 @@ const BakerTips = ((B) => {
     if (g.cover && info?.action) {
       const result = B.play(g, info.action)
       const cracks = result?.frames[0].cracks
+      if (result?.g.got[B.CROISSANT] > g.got[B.CROISSANT]) info.text += " 这步能救出牛角包。"
+      if (result?.g.got[B.EGG] > g.got[B.EGG]) info.text += " 这步会有鸡蛋入篮。"
       if (result?.frames.at(-1).rise) info.text += " 这手结束后面团会多一格。"
       if (cracks?.length) {
         info.text += cracks[0].layer === B.TIN ? " 能敲盒子一次。" : " 能解开 " + cracks.length + " 处覆盖。"

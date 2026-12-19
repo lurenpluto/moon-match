@@ -33,7 +33,7 @@ const usage = `./moon-match deploy [--build] [--check] | --probe
   不带参数    在本机 OOD 安装或升级已打好的包
   --build     先从 web/ 重新构建
   --check     只离线验包，可与 --build 连用
-  --probe     只读检查已部署版本、网关和游戏资源`
+  --probe     免登录检查本机 HTTPS 资源及公网 IPv4 首页和图标`
 
 export async function requestAdminSession(password, fetcher = fetch) {
   const { buckyos, VerifyHubClient } = await import(
@@ -177,43 +177,102 @@ export function route(info, candidate) {
   return label + "." + zone
 }
 
-async function localHttps(host, path) {
-  const { stdout } = await exec("/usr/bin/curl", [
-    "-q",
-    "--noproxy",
-    "*",
-    "--silent",
-    "--show-error",
-    "--max-time",
-    "6",
-    "--resolve",
-    host + ":443:127.0.0.1",
-    "-H",
-    "Cache-Control: no-cache",
-    "-w",
-    "\n%{content_type}\n%{http_code}",
-    `https://${host}${path}`,
-  ], { signal, encoding: "buffer", maxBuffer: 8 * 1024 * 1024 })
-  const split = stdout.lastIndexOf("\n")
-  if (Number(stdout.slice(split + 1)) !== 200) {
-    throw Error(`${path} HTTP ${stdout.slice(split + 1)}`)
-  }
-  const mime = stdout.lastIndexOf("\n", split - 1)
-  const type = stdout.toString("utf8", mime + 1, split)
-  if (path.endsWith(".mjs") && !/^(?:application|text)\/(?:x-)?(?:java|ecma)script\b/i.test(type)) {
-    throw Error(`${path} 的模块类型不正确（${type}）`)
-  }
-  return stdout.slice(0, mime)
+const timing = ["time_namelookup", "time_connect", "time_appconnect", "time_starttransfer", "time_total"]
+const report = "\n%{http_code}\t%{content_type}\t" + timing.map((name) => "%{" + name + "}").join("\t")
+
+function timeoutDetail(stdout) {
+  if (!Buffer.isBuffer(stdout)) return ""
+  const [, , ...times] = stdout.toString("utf8", stdout.lastIndexOf("\n") + 1).split("\t")
+  if (times.length !== timing.length || times.some((t) => !/^\d+(?:\.\d+)?$/.test(t))) return ""
+  const [dns, tcp, tls, first, total] = times.map(Number)
+  const stage = first ? "已收到首字节" : tls ? "已完成 TLS 握手" : tcp ? "已完成 TCP 连接" :
+    dns ? "已完成 DNS 解析，TCP/TLS 连接尚未就绪" : "未取得 DNS 计时"
+  return " · " + stage + " · 总计 " + Math.round(total * 1000) + " ms"
 }
 
-export async function probe(candidate, info, get = localHttps) {
-  const host = route(info ?? await json(gatewayFile), candidate)
-  const page = await get(host, "/")
+export async function httpsAsset(host, path, ipv4 = false, run = exec) {
+  const routeArgs = ipv4
+    ? ["--ipv4", "--connect-timeout", "8", "--max-time", "12"]
+    : ["--resolve", host + ":443:127.0.0.1", "--max-time", "6"]
+  let stdout
+  try {
+    const response = await run("/usr/bin/curl", [
+      "-q", "--noproxy", "*", "--silent", "--show-error", ...routeArgs,
+      "-H", "Cache-Control: no-cache", "-w", report, `https://${host}${path}`,
+    ], { signal, encoding: "buffer", maxBuffer: 8 * 1024 * 1024 })
+    stdout = response.stdout
+  } catch (error) {
+    signal.throwIfAborted()
+    const reason = {
+      6: "DNS 解析失败", 7: "TCP 连接失败", 28: "请求超时", 35: "TLS 握手失败",
+      52: "响应为空", 56: "接收中断", 60: "TLS 证书校验失败",
+    }[error.code] ?? "请求失败"
+    const detail = error.code === 28 ? timeoutDetail(error.stdout) : ""
+    throw Object.assign(Error(`${path} ${reason}（curl ${error.code}）${detail}`), {
+      transient: [6, 7, 16, 28, 35, 52, 56, 92].includes(error.code),
+    })
+  }
+  const split = stdout.lastIndexOf("\n")
+  const [code, type, ...seconds] = stdout.toString("utf8", split + 1).split("\t")
+  if (code !== "200") {
+    throw Object.assign(Error(`${path} HTTP ${code}`), { transient: ["502", "503", "504"].includes(code) })
+  }
+  if (path.endsWith(".mjs") && !/^(?:application|text)\/(?:x-)?(?:java|ecma)script\b/i.test(type)) {
+    throw Error(path + " 的模块类型不正确")
+  }
+  if (path.startsWith("/icon.png") && !/^image\/png\b/i.test(type)) throw Error("图标类型不是 PNG")
+  if (path === "/" && !/^text\/html\b/i.test(type)) throw Error("首页类型不是 HTML")
+  const [dns, tcp, tls, first, total] = seconds.map((s) => Math.round(Number(s) * 1000))
+  const data = stdout.subarray(0, split)
+  const stats = `DNS ${dns} ms · TCP ${tcp - dns} ms · TLS ${tls - tcp} ms · 首字节 ${first} ms · 总计 ${total} ms · ${data.length} B`
+  return { data, stats }
+}
+
+async function localHttps(host, path) {
+  return (await httpsAsset(host, path)).data
+}
+
+function checkHome(page, candidate) {
   if (
     !page.includes("<title>月光消消乐 · 月亮面包房</title>") || !page.includes(versionTag(candidate.version))
   ) {
     throw Error("尚未读到月光消消乐目标版本的首页")
   }
+}
+
+function checkIcon(image, candidate) {
+  if (sha(image) !== candidate.iconDigest) throw Error("桌面图标与目标版本不一致")
+}
+
+export async function probePublic(url, candidate, { get = httpsAsset, wait = delay, log = console.log } = {}) {
+  const host = new URL(url).hostname
+  const checks = [["首页", "/", checkHome], ["图标", candidate.iconPath, checkIcon]]
+  const results = await Promise.all(checks.map(async ([name, path, check]) => {
+    const label = "公网 IPv4 · " + name
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const { data, stats } = await get(host, path, true)
+        check(data, candidate)
+        log(label + (attempt ? " 重试通过 · " : " 通过 · ") + stats)
+        return true
+      } catch (error) {
+        signal.throwIfAborted()
+        if (!error.transient || attempt) {
+          log(label + " 未通过 · " + error.message)
+          return false
+        }
+        log(label + " 首次失败，1 秒后再试一次 · " + error.message)
+        await wait(1000, undefined, { signal })
+      }
+    }
+  }))
+  return results.every(Boolean)
+}
+
+export async function probe(candidate, info, get = localHttps) {
+  const host = route(info ?? await json(gatewayFile), candidate)
+  checkHome(await get(host, "/"), candidate)
+  checkIcon(await get(host, candidate.iconPath), candidate)
   for (
     const [path, marker] of [
       ["/game.js", "const Game ="],
@@ -235,7 +294,7 @@ export async function probe(candidate, info, get = localHttps) {
     if (!(await get(host, path)).includes(marker)) throw Error("尚未读到游戏资源 " + path)
   }
   for (
-    const path of ["/icon.png", "/art/logo.png", "/art/night.png", "/art/dawn.png", "/art/pantry.png", "/art/friends.png", "/art/midnight.png", "/art/cream.png", "/art/mailbox.png"]
+    const path of ["/art/logo.png", "/art/night.png", "/art/dawn.png", "/art/pantry.png", "/art/friends.png", "/art/midnight.png", "/art/cream.png", "/art/mailbox.png", "/art/workshop.png"]
   ) {
     const image = await get(host, path)
     if (!image.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) {
@@ -324,7 +383,11 @@ async function withAdminSession(action) {
 async function main(flags) {
   if (flags.length === 1 && ["--help", "-h"].includes(flags[0])) return console.log(usage)
   if (flags.length === 1 && flags[0] === "--probe") {
-    return console.log("本机 HTTPS、版本与游戏资源验证通过", await probe(await checkPackage()))
+    const candidate = await checkPackage()
+    const url = await probe(candidate)
+    console.log("本机 HTTPS、版本与游戏资源验证通过", url)
+    if (!await probePublic(url, candidate)) throw Error("本机验收通过，公网 IPv4 检查未通过。请检查公网解析和中继连接。")
+    return
   }
   if (flags.some((x) => !["--check", "--build"].includes(x)) || new Set(flags).size !== flags.length) {
     throw Error(usage)
@@ -332,7 +395,7 @@ async function main(flags) {
   const candidate = flags.includes("--build") ? await build() : await checkPackage()
   if (flags.includes("--check")) return
   console.log("部署到", zone, "月光消消乐的静态页面公开可访问，不申请额外权限。")
-  await withAdminSession(async ({ run, snapshot, directory }) => {
+  const deployed = await withAdminSession(async ({ run, snapshot, directory }) => {
     const result = await install(
       run,
       await snapshot(candidate),
@@ -340,8 +403,13 @@ async function main(flags) {
       async (v) => snapshot(await bump(root, v, build)),
     )
     console.log("操作", result.submitted.action, "任务", result.submitted.task_id ?? "无")
-    console.log("OOD 验收通过", await verifyDeployment(run, result.candidate))
+    const url = await verifyDeployment(run, result.candidate)
+    return { url, candidate: result.candidate }
   })
+  console.log("OOD 本机验收通过", deployed.url)
+  if (!await probePublic(deployed.url, deployed.candidate)) {
+    console.warn("已完成本机部署，公网 IPv4 检查未通过。无需重新安装，可运行 ./moon-match deploy --probe 复查。")
+  }
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

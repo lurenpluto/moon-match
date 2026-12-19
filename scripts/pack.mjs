@@ -104,11 +104,27 @@ export function checkProfile(doc) {
     })
 }
 
+export function desktopIcon(bytes) {
+  if (bytes.length < 24 ||
+    bytes.toString("hex", 0, 8) !== "89504e470d0a1a0a" || bytes.toString("ascii", 12, 16) !== "IHDR" ||
+    bytes.readUInt32BE(16) !== 256 || bytes.readUInt32BE(20) !== 256) {
+    throw Error("桌面图标应为 256×256 的 PNG")
+  }
+  const iconDigest = sha(bytes)
+  const revision = iconDigest.split(":")[1].slice(0, 8)
+  return { iconDigest, iconPath: "/icon.png?v=" + revision }
+}
+
 export async function checkPackage() {
   const manifest = await json(join(root, "dapp_meta/app.json"))
   const packaging = await json(join(root, "dapp_meta/pikg.json"))
   const { version } = manifest
   const index = await readFile(join(root, "web/index.html"), "utf8")
+  const icon = desktopIcon(await readFile(join(root, "web/icon.png")))
+  if (manifest.presentation?.links?.app_icon_url !== icon.iconPath ||
+    !index.includes('href="' + icon.iconPath.slice(1) + '"')) {
+    throw Error("请将应用和网页的图标地址同步到 " + icon.iconPath)
+  }
   if (
     !/^\d+\.\d+\.\d+$/.test(version) || manifest.did !== did || !checkProfile(manifest) ||
     packaging.pikg_file !== `moon-match-${version}.pikg` || !index.includes(versionTag(version))
@@ -126,12 +142,13 @@ export async function checkPackage() {
     !info.valid || info.offline_content_validation !== "passed" || !info.canonical_match ||
     !matchesDigest(info.pikg_digest, digest) || app?.did !== did || app.app_id !== appId ||
     app.owner !== "did:bns:" + owner || app.app_type !== "web" || app.version !== version ||
-    !app.app_doc_object_id || !checkProfile(doc) || subpackages?.length !== 1 ||
+    !app.app_doc_object_id || !checkProfile(doc) || doc.presentation?.links?.app_icon_url !== icon.iconPath ||
+    subpackages?.length !== 1 ||
     web.key !== "web" || !web.required || !web.pkg_objid || doc.pkg_list?.web?.pkg_objid !== web.pkg_objid
   ) throw Error("月光消消乐 PIKG 的应用、版本、内容摘要、权限或静态网页子包不匹配")
   const signature = info.signature_validation === "not-present" ? "未签名" : info.signature_validation
   console.log(`月光消消乐 ${version} · ${signature} · ${digest}\n${path}`)
-  return { version, path, digest, objectId: app.app_doc_object_id, webObject: web.pkg_objid }
+  return { version, path, digest, objectId: app.app_doc_object_id, webObject: web.pkg_objid, ...icon }
 }
 
 export async function build() {

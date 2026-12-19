@@ -2,7 +2,7 @@
   "schema_version": 1,
   "did": "did:bns:moon-match.lurenpluto",
   "name": "moon-match",
-  "version": "0.4.0",
+  "version": "0.5.1",
   "owner": "did:bns:lurenpluto",
   "author": "did:bns:lurenpluto",
   "show_name": "月光消消乐",
@@ -19,12 +19,12 @@
   "presentation": {
     "title": { "zh-CN": "月光消消乐", "en": "Moon Bakery Match" },
     "summary": {
-      "zh-CN": "把好棋做成能玩的明信片，寄给同一 Zone 的朋友。和奶油店长练习复烤，离线挑战 20 个烤盘。",
-      "en": "Send a playable postcard to friends in your Zone, practice with Chef Cream or play 20 levels offline."
+      "zh-CN": "把好棋做成能玩的明信片，寄给同一 Zone 的朋友。和奶油店长练习复烤，在 26 个烤盘上接鸡蛋、救牛角包，挑战 9×9 回转烘焙坊。",
+      "en": "Send a playable postcard to friends in your Zone, practice with Chef Cream or play 26 levels offline, including 9×9 conveyor trays, egg baskets and timed croissants."
     },
     "description": {},
     "icons": {},
-    "links": { "app_icon_url": "/icon.png" },
+    "links": { "app_icon_url": "/icon.png?v=8c9c99c7" },
     "license": ""
   }
 }

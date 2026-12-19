@@ -45,14 +45,14 @@ async function load(p, address = url) {
 async function select(p, idx) {
   await p.click("#levels")
   const card = p.locator('[data-level="' + idx + '"]')
-  if (!await card.count()) await p.locator('[data-first="' + (idx >= 14 ? 14 : idx >= 9 ? 9 : idx >= 6 ? 6 : 0) + '"]').click()
+  if (!await card.count()) await p.locator('[data-first="' + (idx >= 20 ? 20 : idx >= 14 ? 14 : idx >= 9 ? 9 : idx >= 6 ? 6 : 0) + '"]').click()
   await card.click()
   await ready(p)
   assert.equal((await state(p)).level, idx)
 }
 async function revisitEnd(p) {
   const before = await state(p)
-  const save = () => p.evaluate(() => localStorage.getItem("moon-match.v6"))
+  const save = () => p.evaluate(() => localStorage.getItem("moon-match.v7"))
   const record = await save()
   await p.getByText("把那一步再烤一次", { exact: true }).click()
   await p.getByText("本地练习", { exact: true }).click()
@@ -244,7 +244,7 @@ async function trials() {
   const p = await page(390, 844, { reducedMotion: "no-preference" })
   await load(p)
   const lesson = p.locator('#sheet[open][data-kind="lesson"]')
-  const save = () => p.evaluate(() => JSON.parse(localStorage.getItem("moon-match.v6")).book)
+  const save = () => p.evaluate(() => JSON.parse(localStorage.getItem("moon-match.v7")).book)
   const discover = async () => {
     await p.click(pos(17))
     await p.click(pos(24))
@@ -346,6 +346,132 @@ async function trials() {
   assert.ok((await save()).stars.slice(6, 9).every(Boolean))
   await p.close()
   console.log("首次与重播、教学开关、试烤通关和双层拆解后续玩通过")
+}
+async function workshopMotion() {
+  const p = await page(1180, 788, { reducedMotion: "no-preference" })
+  await load(p)
+  await select(p, 24)
+  const { oven } = await state(p)
+  await p.hover(pos(oven.at))
+  await p.waitForSelector("#coach")
+  assert.match(await p.innerText("#coach"), /牛角包/)
+  await p.focus(pos(67))
+  await p.keyboard.press("ArrowUp")
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.pos), "58")
+  await p.click("#fold")
+  await p.click("#foldX")
+  await ready(p)
+  assert.equal((await state(p)).used, 0)
+  assert.equal(await p.locator(".flap").count(), 0)
+  await select(p, 24)
+  for (let step = 1; step <= 8; step++) {
+    await p.evaluate(() => {
+      const g = Game.state
+      const h = Bakery.turns(g).find((move) => !Bakery.play(g, move).g.got[Bakery.CROISSANT])
+      document.querySelector('[data-pos="' + h.a + '"]').click()
+      document.querySelector('[data-pos="' + h.b + '"]').click()
+    })
+    if (step === 8) await p.waitForSelector(".smoke")
+    await ready(p)
+  }
+  const burnt = await state(p)
+  assert.equal(burnt.oven.burnt, 1)
+  assert.equal(burnt.status, "playing")
+  await select(p, 25)
+  for (let step = 0; step < 4; step++) {
+    const h = await p.evaluate(() => Bakery.hint(Game.state))
+    await p.click(pos(h.a))
+    await p.click(pos(h.b))
+    await ready(p)
+  }
+  await p.mouse.move(1, 1)
+  await shot(p, "workshop-morning")
+  await p.close()
+}
+async function workshop() {
+  const p = await page(390, 844, { hasTouch: true })
+  await load(p, standalone)
+  await p.tap("#levels")
+  await p.tap('[data-first="20"]')
+  await shot(p, "workshop-menu")
+  await p.getByRole("button", { name: "9×9", exact: true }).tap()
+  assert.deepEqual(await p.locator(".card").evaluateAll((list) => list.map((item) => +item.dataset.level)), [23, 24, 25])
+  await p.getByRole("button", { name: "全部", exact: true }).tap()
+  await p.tap('[data-level="20"]')
+  await p.waitForSelector('#sheet[open][data-lesson="cream"]')
+  await ready(p)
+  for (let index = 20; index < 26; index++) {
+    let g = await state(p)
+    assert.equal(g.level, index)
+    const n = index < 23 ? 7 : 9
+    assert.equal(g.tiles.length, n * n)
+    await shot(p, "workshop-" + (index - 7))
+    if (index === 22) {
+      await p.tap(pos(g.tiles.indexOf(31)))
+      assert.match(await p.innerText("#coach"), /篮子/)
+      assert.deepEqual(await state(p), g)
+    }
+    if (index === 24) {
+      assert.equal(await p.innerText(".grid .timer b"), "8")
+      await p.tap("#pin")
+      await p.tap(pos(g.oven.at))
+      await ready(p)
+      assert.equal((await state(p)).got[33], 1)
+      await select(p, 24)
+    }
+    if (index === 25) {
+      await p.setViewportSize({ width: 1280, height: 800 })
+      await shot(p, "workshop-desktop")
+    }
+    while (g.status === "playing") {
+      const expected = await p.evaluate(() => {
+        const h = Bakery.hint(Game.state)
+        const next = Bakery.play(Game.state, h).g
+        document.querySelector("#hint").click()
+        document.querySelector("#hint").click()
+        document.querySelector('[data-pos="' + h.a + '"]').click()
+        document.querySelector('[data-pos="' + h.b + '"]').click()
+        return next
+      })
+      await ready(p)
+      g = await state(p)
+      assert.deepEqual(g, expected)
+      const dom = await p.evaluate(() => {
+        const nodes = Array.from(document.querySelectorAll(".grid .cell"))
+        return nodes.every((item) => {
+          const i = +item.dataset.pos
+          const g = Game.state
+          return +item.dataset.type === g.tiles[i] && +(item.dataset.cover || 0) === g.cover[i]
+        }) && document.querySelectorAll(".grid .rail").length === Number(!!Bakery.levels[Game.state.level].belt)
+      })
+      assert.ok(dom)
+      assert.equal(await p.locator(".grid .timer").count(), Number(g.oven?.at >= 0))
+      if (g.oven?.at >= 0) assert.equal(await p.innerText(pos(g.oven.at) + " .timer b"), String(g.oven.left))
+      if (index === 25 && g.used === 5) {
+        await p.reload()
+        await stable(p)
+        await p.getByText("接着烤", { exact: true }).click()
+        await ready(p)
+        assert.deepEqual(await state(p), g)
+      }
+    }
+    assert.equal(g.status, "won")
+    assert.equal(g.oven?.burnt ?? 0, 0)
+    console.log("回转烘焙坊", index - 7, g.used, "步", g.got[31], "蛋", g.got[33], "牛角包")
+    if (index < 25) {
+      await p.getByText("下一关", { exact: true }).tap()
+      await ready(p)
+    }
+  }
+  await p.getByText("查看关卡", { exact: true }).click()
+  await p.click("#practice")
+  await p.selectOption('[name="size"]', "9")
+  await p.getByText("本地练习", { exact: true }).click()
+  assert.match(await p.innerText("#content"), /9×9/)
+  await p.getByText("开始练习", { exact: true }).click()
+  await ready(p)
+  assert.equal((await state(p)).tiles.length, 81)
+  await p.close()
 }
 async function breakfast() {
   const p = await page(390, 844, { reducedMotion: "no-preference" })
@@ -575,8 +701,9 @@ async function mobile() {
       const r = await p.locator(pos(i)).boundingBox()
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
     }
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [await center(a)] })
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [await center(b)] })
+    const [from, to] = await Promise.all([center(a), center(b)])
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] })
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [to] })
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
     await ready(p)
   }
@@ -608,6 +735,7 @@ async function mobile() {
   await swipe(25, 24)
   await p.waitForFunction(() => Game.state.got[10] === 1 && !Game.busy)
   await ready(p)
+  await p.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   await p.tap("#fold")
   await p.tap("#foldX")
   await ready(p)
@@ -644,9 +772,13 @@ async function responsive() {
   const p = await page(320, 568)
   await load(p, standalone)
   assert.ok(
-    await p.evaluate(() => {
+    await p.evaluate(async () => {
       const img = document.querySelector(".back img")
-      return img && img.naturalWidth > 1000 && img.src.startsWith("data:image/png;")
+      const icon = new Image()
+      icon.src = document.querySelector('link[rel="icon"]').href
+      await icon.decode()
+      return img && img.naturalWidth > 1000 && img.src.startsWith("data:image/png;") &&
+        icon.src.startsWith("data:image/png;") && icon.naturalWidth === 256 && icon.naturalHeight === 256
     }),
   )
   await select(p, 5)
@@ -743,8 +875,7 @@ async function continuation() {
   await shot(p, "mobile-guidance")
   await p.click("#hint")
   await p.click(pos(25))
-  await p.click(pos(24))
-  await p.waitForSelector(".sandwich")
+  await Promise.all([p.waitForFunction(() => !!document.querySelector(".sandwich")), p.click(pos(24))])
   await ready(p)
   assert.deepEqual(await state(p), next.two)
   assert.equal(next.two.got[10], 2)
@@ -764,18 +895,18 @@ async function continuation() {
   assert.equal((await state(p)).used, 0)
   await p.click("#levels")
   assert.equal(await p.locator(".gold").count(), 3)
-  await p.evaluate(() => localStorage.setItem("moon-match.v6", "unreadable"))
+  await p.evaluate(() => localStorage.setItem("moon-match.v7", "unreadable"))
   await p.reload()
   await ready(p)
   assert.match(await p.innerText("#saveWarning"), /保留原记录/)
   await p.click("#sound")
-  assert.equal(await p.evaluate(() => localStorage.getItem("moon-match.v6")), "unreadable")
+  assert.equal(await p.evaluate(() => localStorage.getItem("moon-match.v7")), "unreadable")
   console.log("旧档、动画中刷新、续烤双份、工具、重开和损坏存档通过")
   await p.close()
 }
 async function practice() {
   const p = await page(390, 844, { hasTouch: true })
-  const save = () => p.evaluate(() => localStorage.getItem("moon-match.v6"))
+  const save = () => p.evaluate(() => localStorage.getItem("moon-match.v7"))
   const tap = (text) => p.getByText(text, { exact: true }).tap()
   const move = async (a, b) => {
     await p.tap(pos(a))
@@ -916,7 +1047,7 @@ async function postcards() {
   await b.locator(".post-back summary").click()
   assert.ok(await b.locator(".post-back li").count() >= 2)
   await b.getByText("收藏这题").click({ clickCount: 2 })
-  const data = () => b.evaluate(() => JSON.parse(localStorage.getItem("moon-match.v6")).book)
+  const data = () => b.evaluate(() => JSON.parse(localStorage.getItem("moon-match.v7")).book)
   const before = await data()
   assert.equal(before.cards.length, 1)
   const [card] = before.cards
@@ -1329,9 +1460,15 @@ async function ai() {
   assert.equal(calls.length, 6)
   await desk()
   mode = "bad"
+  await p.selectOption('[name="size"]', "9")
+  await p.selectOption('[name="goal"]', "egg")
   await ask()
   await p.getByText(/没通过本机检查/).waitFor()
   assert.equal(calls.length, 7)
+  const large = calls.at(-1).messages[0].content[0].text
+  assert.match(large, /"size":9/)
+  assert.match(large, /接住鸡蛋/)
+  assert.doesNotMatch(large, /"size":7|"tiles"|"paths"/)
   mode = "quota"
   await ask()
   await p.getByText(/AI 额度不足/).waitFor()
@@ -1377,9 +1514,11 @@ async function ai() {
   await p.close()
 }
 try {
-  await Promise.all([walkthrough(), mobile(), responsive(), extraTime(), continuation()])
-  await Promise.all([guidance(), trials(), midnight(), lucky(), breakfast()])
-  await practice()
+  await Promise.all([walkthrough(), mobile(), extraTime()])
+  await Promise.all([responsive(), continuation()])
+  await Promise.all([guidance(), trials(), lucky()])
+  await Promise.all([midnight(), breakfast(), workshop()])
+  await Promise.all([practice(), workshopMotion()])
   await postcards()
   await onlinePost()
   await syncGame()

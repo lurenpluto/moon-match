@@ -14,9 +14,9 @@ case "${1:-help}" in
     echo '  native          临时启动隔离的 nfs_server，验证用户存档读写'
     echo '  pack            离线打包并验包'
     echo '  check           只检查现有安装包'
-    echo '  deploy          安装或升级已打好的包，完成后输出游戏地址'
+    echo '  deploy          安装或升级，分别检查本机与公网 IPv4 并输出游戏地址'
     echo '  deploy --build  先打包再部署'
-    echo '  deploy --probe  免登录核对本机网关和已部署的游戏资源'
+    echo '  deploy --probe  免登录复查本机资源、公网 IPv4 首页与图标耗时'
     ;;
   *) echo '未知命令，请运行 ./moon-match --help' >&2; exit 2 ;;
 esac

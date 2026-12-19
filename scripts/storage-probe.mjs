@@ -95,7 +95,11 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const stale = (e) => e.code === "precondition_failed" && e.status === 412
   await assert.rejects(remote.put(first.doc), stale)
   const other = { ...first.doc, seen: ["moon"] }
-  await remote.put(other, first.version)
+  await remote.put({ ...other, version: 6, stars: other.stars.slice(0, 20) }, first.version)
+  const previous = await remote.read(scope)
+  assert.equal(previous.migrated, true)
+  await device.sync()
+  assert.equal((await remote.read(scope)).migrated, false)
   await assert.rejects(remote.put(first.doc, first.version), stale)
   const denied = (e) => e.code === "permission_denied" && e.status === 403
   await assert.rejects(bob.fetchObject(id, key), denied)
@@ -105,17 +109,19 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const saved = await remote.read(scope)
   assert.deepEqual(saved.doc, other)
   assert.ok(saved.version > first.version)
-  assert.equal(device.write({ ...device.data, game: Bakery.start(4) }), "")
+  let morning = Bakery.start(25)
+  for (let i = 0; i < 4; i++) morning = Bakery.play(morning, Bakery.hint(morning)).g
+  assert.equal(device.write({ ...device.data, game: morning }), "")
   await device.sync()
   const merged = await remote.read(scope)
-  assert.equal(merged.doc.runs[0].game.level, 4)
+  assert.deepEqual(merged.doc.runs[0].game, morning)
   assert.deepEqual(merged.doc.seen, ["moon"])
   const mail = (user) => Mailbox.connect({
     user, zone: "example.test", client: client(user), bucket, check: async () => {},
   })
   const sender = mail("alice"), receiver = mail("bob"), third = mail("carol")
-  const [card] = Practice.candidates(Bakery.start(), [], Practice.rules("", "auto", 3, "none"))
-  const letter = Post.create(card, "雪夜来信", "给你留了一个夹心包")
+  const [card] = Practice.candidates(Bakery.start(), [], Practice.rules("", "egg", 3, "none", 9))
+  const letter = Post.create(card, "晨光来信", "试试把这颗蛋送进篮子")
   const send = sender.prepare("bob", letter)
   await Promise.all([send(), send()])
   const [out] = (await sender.list(true)).entries

@@ -57,7 +57,7 @@ test("限时搜题结束后每一种条件都有本地题，含两手双份和�
     }
   }
   const two = P.candidates(B.start(), [], { ...base, limit: 4, goal: "two" }, 0)
-  assert.deepEqual(two.map((c) => c.paths[0].length).sort(), [2, 3, 4])
+  assert.deepEqual([...new Set(two.map((c) => c.paths[0].length))].sort(), [2, 3, 4])
 })
 
 test("所有烤盘都能选题，选过的配方、用掉的工具和月印随棋局保留", () => {

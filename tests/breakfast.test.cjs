@@ -158,7 +158,7 @@ test("0.1.4 按身份升级保留十四关星级与进度，拒绝越界、重�
   const storage = { getItem: (k) => rows.get(k) ?? null, setItem: (k, v) => rows.set(k, v) }
   const s = Save.open("baker", storage)
   assert.equal(s.warning, "")
-  assert.deepEqual(s.data, { ...old, stars: [...old.stars, ...Array(6).fill(0)], version: 5 })
+  assert.deepEqual(s.data, { ...old, stars: [...old.stars, ...Array(B.levels.length - old.stars.length).fill(0)], version: 5 })
   const game = B.play(B.play(B.start(14), lay).g, fold).g
   assert.equal(s.write({ ...s.data, game }), "")
   assert.deepEqual(Save.open("baker", storage).data.game, game)
