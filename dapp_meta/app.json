@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "did": "did:bns:moon-match.lurenpluto",
+  "name": "moon-match",
+  "version": "0.1.0",
+  "owner": "did:bns:lurenpluto",
+  "author": "did:bns:lurenpluto",
+  "show_name": "月光消消乐",
+  "categories": ["web"],
+  "permissions": [],
+  "selector_type": "static",
+  "presentation": {
+    "title": { "zh-CN": "月光消消乐", "en": "Moon Bakery Match" },
+    "summary": {
+      "zh-CN": "在月亮面包房交换食材、叠烤夹心，为雪夜来客完成六份订单。",
+      "en": "Match ingredients, layer fillings and bake for six visitors on a snowy night."
+    },
+    "description": {},
+    "icons": {},
+    "links": { "app_icon_url": "/icon.png" },
+    "license": ""
+  }
+}

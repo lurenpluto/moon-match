@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+case "${1:-help}" in
+  pack) exec node scripts/pack.mjs ;;
+  check) exec node scripts/deploy-ood.mjs --check ;;
+  deploy) shift; exec node scripts/deploy-ood.mjs "$@" ;;
+  test) exec node --test tests/*.test.cjs tests/*.test.mjs ;;
+  browser) exec node tests/browser.mjs ;;
+  standalone) exec node scripts/standalone.mjs ;;
+  help|-h|--help)
+    echo '用法  ./moon-match pack | check | deploy [--build | --probe] | test | browser | standalone'
+    echo '  pack            离线打包并验包'
+    echo '  check           只检查现有安装包'
+    echo '  deploy          安装或升级已打好的包，完成后输出游戏地址'
+    echo '  deploy --build  先打包再部署'
+    echo '  deploy --probe  免登录核对本机网关和已部署的游戏资源'
+    ;;
+  *) echo '未知命令，请运行 ./moon-match --help' >&2; exit 2 ;;
+esac

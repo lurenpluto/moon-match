@@ -1,0 +1,27 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+process.chdir(fileURLToPath(new URL("../", import.meta.url)))
+const read = (name) => readFileSync("web/" + name, "utf8")
+const data = (file) => "data:image/png;base64," + readFileSync("web/" + file).toString("base64")
+const assets = Object.fromEntries(
+  ["pantry", "friends", "logo", "night"].map((key) => [key, data("art/" + key + ".png")]),
+)
+const css = read("game.css")
+const boot = "window.moonArt=" + JSON.stringify(assets) +
+  ';document.querySelectorAll("[data-logo]").forEach(x=>x.src=moonArt.logo);'
+const scripts = []
+const html = read("index.html")
+  .replace(/<script defer src="([^"]+)"><\/script>/g, (_, file) => {
+    scripts.push(read(file))
+    return ""
+  })
+  .replace('href="icon.png"', 'href="' + data("icon.png") + '"')
+  .replaceAll('src="art/logo.png"', "data-logo")
+  .replace('<link rel="stylesheet" href="game.css">', () => "<style>" + css + "</style>")
+  .replace(
+    "</body>",
+    () => [boot, ...scripts].map((text) => "<script>\n" + text + "\n</script>").join("\n") + "\n</body>",
+  )
+mkdirSync("dist", { recursive: true })
+writeFileSync("dist/moon-match.html", html)
+console.log("dist/moon-match.html")

@@ -1,0 +1,52 @@
+# 月光消消乐 · 美术记录
+
+使用 Codex 内置 imagegen 生成五张 PNG。美术参考为用户提供的《月亮面包房》局部截图，取牛奶瓶、黄油与面粉袋的质感。游戏只读取项目内的素材。烤盘由 Canvas 计算轮廓，普通食材保持透明底，粉红层表示烤痕，亮框用来标出选择和提示。
+
+棋子图集四列三行，独立切片坐标在 `web/art.js` 的 `clips`。人物图集三列两行，依次为草莓兔、花尾狐狸、雨衣鸭、滑轮鼠、背篓熊、蓝莓冻双胞胎。滑轮鼠也在田字消中出场。烤箱图标预留给后续关卡。
+
+## 最终提示词
+
+### web/art/pantry.png
+
+透明背景开关为 `true`。
+
+```text
+Use case: stylized-concept. A production transparent sprite sheet of twelve separate icons for an original Chinese casual match-3 bakery game. The tiny attached sample is a style reference for the dimensional milk bottle, butter and cloth flour sack ONLY. Draw a brand new clean, high-resolution set. Landscape 4:3 PNG. Strict FOUR COLUMNS and THREE ROWS regular equal invisible square cells. Center EACH single object in its cell at the same visual size filling 79 percent of its cell, with generous transparent gutters. No props outside any cell. Chunky, plump, round, adorable chibi forms. Finely painted 2.5D game assets lit softly from upper left, tactile dimensional volume with creamy highlights and saturated candy colours, thin rich chocolate coloured contours, small material details, readable at 44px, slight 3/4 front view. No faces. No white contour. No floor, no cast shadow, no tile backing, no discs, rectangular background, text, frames, numbers, glows, grid lines, or labels.
+Top row left to right: (1) large juicy bright strawberry-red single strawberry, shiny yellow seeds, leafy green cap. (2) squat pear-shaped clear GLASS MILK BOTTLE full of creamy white milk with a large fluted blue cloth cap tied with a blue bow and sky-blue bottom rim, no plate. (3) plump golden-yellow five-point STAR shaped butter biscuit with softly toasted edges, shiny buttery center. (4) two large ripe indigo purple blueberries with lighter violet shine and one little leaf, a single compact cluster.
+Middle row left to right: (1) a chunky vivid mint-green round macaron with pale cream filling, on its side, little mint leaf. (2) plump tan cloth FLOUR SACK open showing flour, one little wooden scoop in it, wide orange band and golden wheat emblem, like sample. (3) horizontal round bakery rolling pin with warm wooden center and bright red end handles. (4) spherical warm golden choux cream puff pastry with thick pink cream and a single red cherry on top.
+Bottom row left to right: (1) chunky magical crescent croissant studded with bright rainbow sugar gems, golden. (2) adorable round bubble glass jar full of ruby red strawberry jam with red-white gingham cloth lid and twine. (3) golden-brown round sandwich bun with white cream and a thick layer of red strawberry jam in the middle, cut open to see filling, little powdered sugar heart on top. (4) a polished copper and red toy oven with a glowing fire in its mouth, cute chimney. Separate each fully freestanding silhouette with clear transparent space.
+```
+
+### web/art/night.png
+
+透明背景开关为 `false`。
+
+```text
+Use case: illustration-story. Original, breathtakingly cozy full bleed illustrated background for a premium casual bakery puzzle game. Wide landscape 16:9, panoramic nighttime interior of a tiny woodland cottage bakery, viewed from behind a smooth wide wooden worktop. Dreamy indigo blue exterior contrasted with delicious honey-orange glow, soft rich shadows. Whimsical Chinese chibi game environment with rounded dimensional shapes, finely polished soft painterly 2.5D textures, beautiful wood grain and tiny highlights. Upper left is a tall ARCHED wooden window, through the glass a big butter-yellow crescent moon in a midnight cobalt sky with little stars and snowflakes, snowy evergreen trees and a few warmly lit cottages in blue snow. Top crossbeam with delicate glowing star-shaped fairy lights, little lanterns. At far RIGHT an inviting round cream-and-red brick bread oven with soft fire glowing, shelves of baked goods and breads next to copper pans. Lower 22 percent a honey wooden countertop receding toward the back. On the two extreme bottom corners ONLY strawberry jam, wooden spoon, a basket with fresh bread, flour bag, folds of deep rose gingham napkin. The middle 57 percent calm, LOW DETAIL, gently shaded teal and brown cabinetry in soft focus, a space where a puzzle board will be overlaid later. Detailed around edges, balanced, comfortable warm glow, magical. NO characters, NO letters, no signage, no text, no UI, no border, no board, no icons, no watermark.
+```
+
+### web/art/friends.png
+
+透明背景开关为 `true`。
+
+```text
+Use case: stylized-concept. Transparent PNG sprite sheet of original, exquisitely cute animal customers for a high-end cozy bakery game. Landscape 3:2 image, exactly THREE columns TWO rows regular invisible square cells with TRANSPARENT gutters. Exactly SIX independent character portraits, evenly spaced and same size, centered in individual cells at x=16.7%,50%,83.3%, y=25%,75%. An adorable plump chibi animal each, warm smiles, rosy cheeks, sparkling dark cocoa eyes, soft fluffy fur, rich dimensionality, glossy bright vivid highlights, subtle chocolate brown outline. A beautiful painterly 2.5D Chinese mobile game aesthetic, very readable. All facing front, bust view, both little front paws visible below chin as if peeking over an invisible ledge. Full ears and paws inside cell with 10 percent empty margin every side. No body below paws. No actual ledge. No environment, no panels, no background, no floor or cast shadows, no white outline, no text, no frames, no floating decorations. Clear alpha space between each animal.
+Top row from left to right: (1) fluffy little white bunny with pink ear centers and red strawberry bow on ear, wearing an ivory baker hat tilted to one side, little red neckerchief. (2) mischievous orange-red fox with cream cheeks, purple scarf and tiny golden crown. (3) adorable yellow duckling with orange bill, baby-blue rain hat and blue raincoat.
+Bottom row from left to right: (1) little blue gray field mouse with two huge round peach pink ears, wearing yellow cap and golden neckerchief. (2) milk chocolate brown bear cub with tan muzzle and green backpack straps. (3) Two little round bright blueberry-blue jelly baby creatures snuggled together as one portrait, each has tiny paws, glossy eyes, a small purple blueberry with leaf on their head. Each portrait fits entirely in its cell, isolated on true transparency.
+```
+
+### web/art/logo.png
+
+透明背景开关为 `true`。
+
+```text
+Use case: logo-brand. Create an original professional Chinese title LOGOTYPE for a premium cute woodland bakery puzzle game. Very wide horizontal canvas 3:1, true transparent background. Render ONLY these exact FIVE Chinese characters, very legible, big and bold in ONE horizontal line left to right: "月光消消乐". Both 消 characters must be present. A dimensional hand-lettered title with fat plump rounded letters made of softly baked golden honey brioche with ivory cream highlights and a chocolate-brown bevel edge. Very clear frontal Chinese strokes. Tiny single red strawberry with green leaf tucked at the top between the last two characters, a little golden crescent croissant motif and two tiny star-shaped cookies over the first two characters. Warm honey gold and ivory, rich dark cocoa border. Silhouetted 2.5D painterly cartoon game logo with glossy delicious texture. Centered horizontally, fill the width, only a little transparent margin. NO panel, banner, sign, frame, no white trim, no subtitle or extra text, no backdrop or scene, no mascot, no Roman letters.
+```
+
+### web/icon.png
+
+透明背景开关为 `false`。
+
+```text
+Use case: logo-brand. Square full bleed small mobile game app icon, no rounded mask. A single adorable chubby white bunny bakery chef with huge dark eyes, little pink cheeks, a chef hat between two pink ears, a tiny strawberry bow and red neckerchief, holding one very large golden star-shaped buttery cookie with a strawberry. All elements close up, iconic silhouette fills center 90% of canvas. Cute layered 2.5D illustrated casual game art, rich texture, cocoa outlines, buttery highlights. Deep midnight sapphire sky with a glowing crescent moon and a few stars behind bunny. Warm soft light, sharp focal point, highly legible at 60px, NO text, no numbers, no logos, no frame.
+```
