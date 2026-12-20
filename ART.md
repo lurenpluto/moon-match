@@ -1,6 +1,6 @@
 # 月光消消乐 · 美术记录
 
-使用 Codex 内置 imagegen 生成十张 PNG。美术参考为用户提供的《月亮面包房》局部截图，取牛奶瓶、黄油与面粉袋的质感。游戏只读取项目内的素材。烤盘由 Canvas 计算轮廓，普通食材保持透明底，粉红层表示烤痕，亮框用来标出选择和提示。
+使用 Codex 内置 imagegen 生成游戏插画。美术参考为用户提供的《月亮面包房》局部截图，取牛奶瓶、黄油与面粉袋的质感。游戏只读取项目内的素材。烤盘由 Canvas 计算轮廓，普通食材保持透明底，粉红层表示烤痕，亮框用来标出选择和提示。
 
 棋子图集四列三行，独立切片坐标在 `web/art.js` 的 `clips`。人物图集三列两行，依次为草莓兔、花尾狐狸、雨衣鸭、滑轮鼠、背篓熊、蓝莓冻双胞胎。滑轮鼠也在田字消中出场。烤箱图标预留给后续关卡。
 
@@ -105,6 +105,18 @@ Bottom row from left to right: (1) little blue gray field mouse with two huge ro
 ```text
 Use case: logo-brand. Create an original professional Chinese title LOGOTYPE for a premium cute woodland bakery puzzle game. Very wide horizontal canvas 3:1, true transparent background. Render ONLY these exact FIVE Chinese characters, very legible, big and bold in ONE horizontal line left to right: "月光消消乐". Both 消 characters must be present. A dimensional hand-lettered title with fat plump rounded letters made of softly baked golden honey brioche with ivory cream highlights and a chocolate-brown bevel edge. Very clear frontal Chinese strokes. Tiny single red strawberry with green leaf tucked at the top between the last two characters, a little golden crescent croissant motif and two tiny star-shaped cookies over the first two characters. Warm honey gold and ivory, rich dark cocoa border. Silhouetted 2.5D painterly cartoon game logo with glossy delicious texture. Centered horizontally, fill the width, only a little transparent margin. NO panel, banner, sign, frame, no white trim, no subtitle or extra text, no backdrop or scene, no mascot, no Roman letters.
 ```
+
+### 旅程地图
+
+三张独立场景由内置 imagegen 生成。采用俯视的手绘立体烘焙小镇，四角布景、中央留白，原画中没有路线、站点或文字。1254×1254 原尺寸用本机 FFmpeg 的 libwebp 编码，质量 89，压缩级别 6。网页只读取当前地图，离线版在构建时内嵌三张图。
+
+| 文件 | 画面 |
+| --- | --- |
+| `web/art/trail-snow.webp` | 初雪草莓村，蓝紫雪地、浆果灯串、果酱小车和亮灯的姜饼屋 |
+| `web/art/trail-morning.webp` | 蓝莓晨园，清晨光束、蓝莓双子屋、矮风车、蜂蜜松饼与小溪 |
+| `web/art/trail-oven.webp` | 云上烘焙坊，饼干地面、铜制圆顶烤炉、云朵蒸汽和传送带 |
+
+`web/journey.js` 按百分比坐标排列站点。SVG 绘制主路与支线，动物、订单、印章复用原棋子图集。站点和实走教学都使用可交互控件，支持减少动态效果。
 
 ### assets/icon-original.png
 

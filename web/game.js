@@ -12,14 +12,8 @@ const Game = (() => {
   let drill, lastPractice
   const pieces = []
   const level = () => B.levels[g.level]
-  const chapters = [
-    { first: 0, count: 6, name: "雪夜来客", icon: 12 },
-    { first: 14, count: 6, name: "双子早餐会", icon: 17 },
-    { first: 20, count: 6, name: "回转烘焙坊", icon: 33 },
-    { first: 6, count: 3, name: "糖霜挑战", icon: 20 },
-    { first: 9, count: 5, name: "深夜特训", icon: 25 },
-  ]
-  const chapterOf = (i) => chapters.find((c) => i >= c.first && i < c.first + c.count)
+  const { chapters, chapterOf } = Journey
+  let sheetBack, guided, firstWin
   const orderNumber = (i) => i - chapterOf(i).first + 1 + (B.levels[i].cream ? 12 : B.levels[i].moons ? 6 : 0)
   const orderName = (i) => {
     const n = orderNumber(i), lv = B.levels[i]
@@ -639,6 +633,8 @@ const Game = (() => {
     }, 8500)
   }
   function display(game) {
+    guided = false
+    firstWin = false
     clearMark()
     tool = ""
     pointer = null
@@ -649,12 +645,27 @@ const Game = (() => {
     draw()
     later()
   }
-  function begin(index, slow) {
+  function begin(index, slow, travel = false, preview) {
     if (busy) return
     history.length = 0
     display(B.start(index, slow, g.recipe))
+    guided = travel && lessons && !best[index]
     const intro = Lessons.intro(level())
+    if (preview && preview === intro) seen.add(preview)
     if (!discover(level().cream && !intro ? ["belt", "eggs", "oven", "cream"] : [intro])) save()
+  }
+  function openingHint() {
+    if (!guided || locked() || drill || selected >= 0 || tool) return
+    hint = B.hint(g)
+    if (!hint) return
+    suggest()
+    if (g.level === 0) tip(g.used ? "牛奶向左滑 · 碰到粉色果酱，烤出夹心包" : "草莓向上滑 · 凑成一排铺果酱")
+    if (g.level === 14) tip(g.used ? "草莓向右滑 · 一次点亮两枚月印" : "蓝莓向左滑 · 让果酱盖住两枚月印")
+  }
+  function journey(focus) {
+    if (busy || drill) return
+    journeyView({ el, btn, group, icon, stars, open, close, lesson, selectLevel, orderName, begin,
+      best, game: g, active: inProgress(g), focus })
   }
   function spark(i) {
     if (reduced.matches) return
@@ -954,6 +965,8 @@ const Game = (() => {
       return
     }
     busy = true
+    guided = guided && !g.used && [0, 14, 22].includes(g.level) && !action.tool &&
+      (a === hint?.a && b === hint?.b || a === hint?.b && b === hint?.a)
     hint = null
     if (drill) {
       drill.path.push(action)
@@ -964,7 +977,8 @@ const Game = (() => {
     }
     const previousOven = g.oven
     g = result.g
-    if (g.status === "won") best[g.level] = Math.max(best[g.level], B.stars(g))
+    firstWin = !drill && g.status === "won" && !best[g.level]
+    if (!drill && g.status === "won") best[g.level] = Math.max(best[g.level], B.stars(g))
     save()
     if (!drill && !g.slow) $("#moves").textContent = result.g.steps
     try {
@@ -985,6 +999,7 @@ const Game = (() => {
           tip()
         }
         later()
+        openingHint()
       }
     }
   }
@@ -1108,7 +1123,8 @@ const Game = (() => {
       else dismiss()
     }
   })
-  function open(title, nodes, type = "menu") {
+  function open(title, nodes, type = "menu", back) {
+    sheetBack = back
     pointer = null
     clearMark()
     tool = ""
@@ -1207,7 +1223,7 @@ const Game = (() => {
     }
     return tray
   }
-  function lesson(key, replay = false) {
+  function lesson(key, replay = false, back) {
     const [name, ids, copy] = Lessons.book[key]
     if (!replay) {
       seen.add(key)
@@ -1234,7 +1250,7 @@ const Game = (() => {
       }
     }
     replayDemo()
-    const next = replay ? "回到手册" : queue.length ? "下一项" : finished() ? "查看订单" : "继续烤"
+    const next = back ? "回到旅程" : replay ? "回到手册" : queue.length ? "下一项" : finished() ? "查看订单" : "继续烤"
     const buttons = group(btn(next, close, "action"))
     if (!reduced.matches) {
       buttons.prepend(btn("再演一次", replayDemo))
@@ -1249,7 +1265,7 @@ const Game = (() => {
     }
     open((replay ? "演示 · " : "新发现 · ") + name, [
       formula, demo, el("p", "lesson-copy", copy), buttons,
-    ], replay ? "replay" : "lesson")
+    ], replay ? "replay" : "lesson", back)
     sheet.dataset.lesson = key
   }
   function discover(keys) {
@@ -1281,6 +1297,7 @@ const Game = (() => {
   }
   function close() {
     aiRun?.abort()
+    if (sheetBack) return sheetBack()
     if (sheet.dataset.kind === "practiceResult") return leavePractice()
     if (sheet.dataset.kind === "handoff") return
     if (sheet.dataset.kind === "replay") return rules()
@@ -1298,6 +1315,7 @@ const Game = (() => {
     if (!finished()) {
       tip()
       later()
+      openingHint()
     }
   })
   $("#close").onclick = close
@@ -1316,8 +1334,19 @@ const Game = (() => {
     if (win) main.append(stars(B.stars(g)))
     main.append(el("h3", "", g.score + " 分 · " + g.got[10] + " 个夹心包"))
     main.append(el("p", "", win ? level().end : "还有一点没烤完。换成「慢慢烤」，就能接着这盘做，不限步数。"))
+    if (win) {
+      const progress = Journey.plan(best)
+      const seal = firstWin && progress.seals.find((s) => s.earned && s.ids.includes(g.level))
+      const branch = Journey.sides.find((i) => Journey.stations[i].parent === g.level && !best[i] && progress.opened(i))
+      const stamp = el("div", "travel-result")
+      if (seal) stamp.append(icon(seal.reward[1]), "新印章 · " + seal.reward[0] + "　" + progress.rank)
+      else if (firstWin && branch != null) stamp.append(icon(12 + B.levels[branch].guest), "支线开放 · " + B.levels[branch].name)
+      else if (firstWin && progress.next != null) stamp.textContent = "下一站 · " + B.levels[progress.next].name + "　主线 " + progress.completed + "/18"
+      else stamp.textContent = progress.rank + " · 主线 " + progress.completed + "/18　支线 " + progress.count(Journey.sides) + "/8"
+      main.append(stamp)
+    }
     const next = win
-      ? btn(final ? "查看关卡" : g.level === 5 ? "双子早餐会" : "下一关", final ? selectLevel : () => begin(g.level === 5 ? chapters[1].first : g.level + 1, g.slow), "action")
+      ? btn(final ? "查看关卡" : g.level === 5 ? "双子早餐会" : "下一关", final ? selectLevel : () => begin(g.level === 5 ? chapters[1].first : g.level + 1, g.slow))
       : btn("继续慢慢烤", () => {
         g.slow = true
         g.status = "playing"
@@ -1329,7 +1358,8 @@ const Game = (() => {
     if (g.oven?.burnt && win) main.append(el("p", "note", "烤糊了 " + g.oven.burnt + " 只牛角包 · 本关最多少一星，保留通关星"))
     const ending = level().cream ? "晨光早餐出炉！" : level().moons ? "双子早餐会 · 一人一半" : level().midnight ? "特训完成！" : "试烤成功！"
     open(win ? (g.level === 5 ? "三个面包的秘密" : final ? ending : "订单完成！") : "烤箱歇一歇", [
-      main, ...(win && g.level === 19 ? [btn("前往回转烘焙坊", () => begin(20, g.slow))] : []), practiceLink(),
+      main, ...(win ? [btn("继续旅程", () => journey(), "action travel-continue")] : []),
+      ...(win && g.level === 19 ? [btn("前往回转烘焙坊", () => begin(20, g.slow))] : []), practiceLink(),
       group(...(final && win ? [replay, next] : [btn("选关", selectLevel), replay, next])),
     ], "result")
   }
@@ -1352,7 +1382,7 @@ const Game = (() => {
   }
   function safeToSync() {
     return !g || !busy && !drill && !aiRun && !pointer && !tool && selected < 0 &&
-      (!sheet.open || ["levels", "resume", "result"].includes(sheet.dataset.kind))
+      (!sheet.open || ["levels", "resume", "result", "journey"].includes(sheet.dataset.kind))
   }
   function synced(updated) {
     if (!g) return
@@ -1362,6 +1392,7 @@ const Game = (() => {
     if (!updated) return
     const data = store.data
     const levelsOpen = sheet.open && sheet.dataset.kind === "levels"
+    const mapOpen = sheet.open && sheet.dataset.kind === "journey"
     if (data.choices.length > 1) return chooseRun(data)
     const game = restoredGame(data)
     preferences(data)
@@ -1369,8 +1400,10 @@ const Game = (() => {
       history.length = 0
       display(game)
       if (inProgress(game)) resume()
+      else if (mapOpen) journey()
       else tip("已接上另一台设备的烤盘")
     } else if (levelsOpen) selectLevel()
+    else if (mapOpen) journey()
   }
   function chooseRun(data) {
     const nodes = [el("p", "note", "几台设备走出了不同的棋。星星、配方和收藏已合并，选好后只保留一盘进度。")]
@@ -1387,7 +1420,7 @@ const Game = (() => {
     })
     open("选一盘接着烤", nodes, "handoff")
   }
-  function selectLevel() {
+  function selectLevel(back) {
     if (busy) return
     const box = el("div", "choices"), slow = el("input"), switcher = el("label")
     const tabs = el("nav", "chapters"), total = el("strong", "extra-title")
@@ -1438,7 +1471,7 @@ const Game = (() => {
     open("选择烤盘", [
       tabs, total, sizes, box, activities, switcher, syncBar(),
       el("p", "note", "选择烤盘会重新开局。完成订单得一星，提前 2 步得两星，提前 5 步得三星。"),
-    ], "levels")
+    ], "levels", typeof back === "function" ? back : null)
   }
   function restart() {
     if (busy) return
@@ -1854,6 +1887,7 @@ const Game = (() => {
     save()
     note(659)
   }
+  $("#journey").onclick = () => journey()
   $("#levels").onclick = () => drill ? leavePractice() : selectLevel()
   $("#reset").onclick = () => drill ? retryPractice() : restart()
   $("#help").onclick = () => drill ? practiceInfo() : rules()
@@ -1898,7 +1932,7 @@ const Game = (() => {
     open("这一炉还热着", [
       ticket(g), ...(owner ? [syncBar()] : []),
       el("p", "welcome", g.jam.length ? "果酱还在，下一手有机会烤出夹心包。" : "食材都留在原位，接着完成这份订单吧。"),
-      group(btn("重新开炉", restart), btn("接着烤", close, "action")),
+      group(btn("看旅程", () => journey()), btn("重新开炉", restart), btn("接着烤", close, "action")),
     ], "resume")
   }
   function preferences(data) {
@@ -1964,7 +1998,8 @@ const Game = (() => {
         }, "action")),
       ], "handoff")
     } else if (draft) practiceDesk(draft)
-    else resume()
+    else if (inProgress(g)) resume()
+    else if (!store.warning && (data.game.status === "won" || g.level === 0)) journey()
   }
   async function boot() {
     try {

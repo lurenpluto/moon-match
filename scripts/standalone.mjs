@@ -6,6 +6,9 @@ const data = (file) => "data:image/png;base64," + readFileSync("web/" + file).to
 const assets = Object.fromEntries(
   ["pantry", "friends", "logo", "night", "dawn", "midnight", "cream", "mailbox", "workshop"].map((key) => [key, data("art/" + key + ".png")]),
 )
+for (const key of ["snow", "morning", "oven"]) {
+  assets[key] = "data:image/webp;base64," + readFileSync("web/art/trail-" + key + ".webp").toString("base64")
+}
 const css = read("game.css")
 const boot = "window.moonArt=" + JSON.stringify(assets) +
   ';document.querySelectorAll("[data-logo]").forEach(x=>x.src=moonArt.logo);'

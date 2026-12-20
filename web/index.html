@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#44213c">
 <meta name="application-name" content="月光消消乐">
-<meta name="version" content="0.5.1">
+<meta name="version" content="0.6.0">
 <title>月光消消乐 · 月亮面包房</title>
 <link rel="icon" type="image/png" sizes="256x256" href="icon.png?v=8c9c99c7">
 <link rel="stylesheet" href="game.css">
 <script defer src="engine.js"></script>
 <script defer src="practice.js"></script>
 <script defer src="lessons.js"></script>
+<script defer src="journey.js"></script>
 <script defer src="advice.js"></script>
 <script defer src="save.js"></script>
 <script defer src="sync.js"></script>
@@ -24,6 +25,7 @@
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="route" viewBox="0 0 24 24"><path d="M4 20V4l6-1 6 2 5-1v10l-5 1-6-2-6 1" fill="#ff9d42"/></symbol>
 <symbol id="map" viewBox="0 0 24 24"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16"/></symbol>
 <symbol id="volume" viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3zM16 9q3 3 0 6M19 6q6 6 0 12"/></symbol>
 <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3zM16 10l5 5m-5 0 5-5"/></symbol>
@@ -34,7 +36,8 @@
 </defs></svg>
 <div class="back"></div><div class="embers"></div>
 <header inert>
-  <button class="round wide" id="levels"><svg><use href="#map"/></svg>选关</button>
+  <button class="round wide" id="journey" aria-label="月光旅程"><svg><use href="#route"/></svg>旅程</button>
+  <button class="round wide" id="levels" title="选关"><svg><use href="#map"/></svg>选关</button>
   <span class="gap"></span>
   <button class="round" id="reset" aria-label="重新开始" title="重新开始"><svg><use href="#again"/></svg></button>
   <button class="round" id="sound" aria-label="关闭音效" title="音效"><svg><use href="#volume"/></svg></button>

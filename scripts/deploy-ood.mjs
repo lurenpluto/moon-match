@@ -276,6 +276,7 @@ export async function probe(candidate, info, get = localHttps) {
   for (
     const [path, marker] of [
       ["/game.js", "const Game ="],
+      ["/journey.js", "const Journey ="],
       ["/engine.js", "const Bakery ="],
       ["/save.js", "const BakerySave ="],
       ["/sync.js", appId],
@@ -299,6 +300,13 @@ export async function probe(candidate, info, get = localHttps) {
     const image = await get(host, path)
     if (!image.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) {
       throw Error("尚未读到游戏插画 " + path)
+    }
+  }
+  for (const key of ["snow", "morning", "oven"]) {
+    const path = "/art/trail-" + key + ".webp"
+    const image = await get(host, path)
+    if (image.toString("ascii", 0, 4) !== "RIFF" || image.toString("ascii", 8, 12) !== "WEBP") {
+      throw Error("尚未读到旅程插画 " + path)
     }
   }
   return "https://" + host + "/"
