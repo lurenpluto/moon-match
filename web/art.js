@@ -2,6 +2,17 @@
 
 const Art = (() => {
   const photos = {}
+  let theme = MoonThemes.classic
+  function use(skin) {
+    theme = skin
+    document.body.dataset.theme = theme.id
+  }
+  const name = (id) => theme.names?.[id] ?? Bakery.names[id]
+  const line = (id) => theme.lines?.[id] ?? Bakery.levels[id].line
+  function words(text) {
+    if (!theme.names) return text
+    return text.replace(/草莓|牛奶|星星黄油|蓝莓|薄荷马卡龙|面粉(?!霜)/g, (food) => name(Bakery.names.indexOf(food)))
+  }
   const clips = [
     [60, 32, 288, 308],
     [427, 21, 236, 328],
@@ -17,14 +28,22 @@ const Art = (() => {
     [1098, 731, 325, 324],
   ]
   const sizes = [.82, .87, .82, .86, .8, .82, .93, .88, .91, .91, .89, .9]
+  async function picture(key, ext = "png") {
+    const img = new Image()
+    img.src = window.moonArt?.[key] ?? "art/" + key + "." + ext
+    await img.decode()
+    img.alt = ""
+    photos[key] = img
+  }
   async function load() {
-    await Promise.all(["pantry", "friends", "night", "dawn", "logo", "midnight", "cream", "mailbox", "workshop"].map(async (key) => {
-      const img = new Image()
-      img.src = window.moonArt?.[key] ?? "art/" + key + ".png"
-      await img.decode()
-      img.alt = ""
-      photos[key] = img
-    }))
+    const base = ["pantry", "friends", "night", "dawn", "logo", "midnight", "cream", "mailbox", "workshop"]
+    await Promise.all([
+      ...base.map((key) => picture(key)),
+      ...MoonThemes.artwork.map((key) => picture(key, "webp").catch(() => {})),
+    ])
+  }
+  function available(skin) {
+    return !skin.clips || !!(photos[skin.id] && photos[skin.room])
   }
   function coating(c, id, size, overlay) {
     c.scale(size / 100, size / 100)
@@ -178,11 +197,14 @@ const Art = (() => {
     }
     return canvas
   }
+  function backdrop(skin) {
+    return (photos[skin.room] ?? photos.night).cloneNode()
+  }
   function morning(show) {
-    const image = show ? photos.dawn : photos.night
+    const image = photos[theme.room] ?? (show ? photos.dawn : photos.night)
     if (!image.isConnected) document.querySelector(".back").replaceChildren(image)
   }
-  function sprite(id, size = 164, overlay = false) {
+  function sprite(id, size = 164, overlay = false, skin = theme) {
     if (id === Bakery.MOON) return moon("lit", size)
     if (id === 21) return connected(21, [true, true, true, true], size)
     const canvas = document.createElement("canvas")
@@ -215,12 +237,14 @@ const Art = (() => {
     const friend = (id >= 12 && id < 18) || id === 9
     const index = id === 9 ? 3 : id - 12
     const icon = id === 11 ? 6 : id === 18 ? 9 : id
-    const [x, y, w, h] = friend ? [index % 3 * 512, Math.floor(index / 3) * 512, 512, 512] : clips[icon]
-    const s = (friend ? 1 : sizes[icon]) * size / Math.max(w, h)
+    const treat = skin.clips?.[id]
+    const sheet = treat ? photos[skin.id] : friend ? photos.friends : photos.pantry
+    const [x, y, w, h] = treat ?? (friend ? [index % 3 * 512, Math.floor(index / 3) * 512, 512, 512] : clips[icon])
+    const s = (treat ? .87 : friend ? 1 : sizes[icon]) * size / Math.max(w, h)
     c.imageSmoothingQuality = "high"
     c.translate(size / 2, size / 2)
     if (id === 11) c.rotate(-Math.PI / 2)
-    c.drawImage(friend ? photos.friends : photos.pantry, x, y, w, h, -w * s / 2, -h * s / 2, w * s, h * s)
+    c.drawImage(sheet, x, y, w, h, -w * s / 2, -h * s / 2, w * s, h * s)
     canvas.setAttribute("aria-hidden", "true")
     return canvas
   }
@@ -357,7 +381,7 @@ const Art = (() => {
     ["#ffd4be", "#f8b092", "#b75561", "#fff8db"],
     ["#fbe9ac", "#eec37b", "#af6735", "#fff8e5"],
   ]
-  function frame(canvas, lv) {
+  function frame(canvas, lv, progress = 1) {
     const ctx = canvas.getContext("2d"), p = contour(lv.live)
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.save()
@@ -369,7 +393,7 @@ const Art = (() => {
       g.addColorStop(1, b)
       return g
     }
-    const [light, dark, deep, rim] = colors[lv.hue]
+    const [light, dark, deep, rim] = (theme.colors ?? colors)[lv.hue]
     function layer(w, color, dy = 0) {
       ctx.save()
       ctx.translate(0, dy)
@@ -378,13 +402,42 @@ const Art = (() => {
       ctx.stroke(p)
       ctx.restore()
     }
-    layer(86, "#5a281f", 6)
-    layer(78, "#a3512a", 5)
-    layer(75, gradient("#ffe49d", "#f79241"), -2)
-    layer(64, gradient("#ffc366", "#f0a552"))
-    layer(54, gradient("#ffe295", "#ffd48a"))
-    layer(39, "#b25a30")
-    layer(32, gradient("#7e3620", "#d7813d"))
+    if (theme.lights) {
+      layer(86, "#492420", 6)
+      layer(80, "#8b2823", 4)
+      layer(77, gradient("#ffeaab", "#db863e"), -2)
+      layer(67, gradient("#f55946", "#ac1826"))
+      ctx.setLineDash([31, 31])
+      layer(66, gradient("#fffde7", "#ffe1bd"))
+      ctx.setLineDash([])
+      layer(45, "#80302a")
+      layer(41, gradient("#398574", "#153f3c"))
+      ctx.setLineDash([.1, 39])
+      ctx.lineCap = "round"
+      layer(35, "#82bda0")
+      if (progress > 0) {
+        ctx.save()
+        ctx.beginPath()
+        ctx.moveTo(500, 500)
+        ctx.arc(500, 500, 750, -Math.PI / 2, (2 * progress - .5) * Math.PI)
+        ctx.closePath()
+        ctx.clip()
+        layer(40, "#e79934")
+        layer(35, "#ffec79")
+        layer(30, "#fffddd")
+        ctx.restore()
+      }
+      ctx.setLineDash([])
+      layer(24, "#155747")
+    } else {
+      layer(86, "#5a281f", 6)
+      layer(78, "#a3512a", 5)
+      layer(75, gradient("#ffe49d", "#f79241"), -2)
+      layer(64, gradient("#ffc366", "#f0a552"))
+      layer(54, gradient("#ffe295", "#ffd48a"))
+      layer(39, "#b25a30")
+      layer(32, gradient("#7e3620", "#d7813d"))
+    }
     layer(20, rim)
     layer(12, deep)
     ctx.clip(p)
@@ -452,9 +505,9 @@ const Art = (() => {
     c.save()
     rect(47, 47, 484, 706, 24, "#503269")
     c.clip()
-    const sky = lv.moons || lv.cream ? photos.dawn : photos.night
+    const sky = photos[theme.room] ?? (lv.moons || lv.cream ? photos.dawn : photos.night)
     const crop = sky.naturalHeight * 484 / 706
-    c.drawImage(sky, (sky.naturalWidth - crop) / 2, 0, crop, sky.naturalHeight, 47, 47, 484, 706)
+    c.drawImage(sky, (sky.naturalWidth - crop) * (theme.room ? .96 : .5), 0, crop, sky.naturalHeight, 47, 47, 484, 706)
     const shade = c.createLinearGradient(0, 350, 0, 760)
     shade.addColorStop(0, "#54204413")
     shade.addColorStop(1, "#380f42ed")
@@ -511,5 +564,5 @@ const Art = (() => {
     canvas.setAttribute("aria-label", card.title + " · " + meta.guest + " · " + message)
     return canvas
   }
-  return { load, sprite, cloud, rail, connected, frame, moon, morning, postcard, cream: () => photos.cream.cloneNode(), mailbox: () => photos.mailbox.cloneNode() }
+  return { load, use, available, backdrop, name, words, line, sprite, cloud, rail, connected, frame, moon, morning, postcard, cream: () => photos.cream.cloneNode(), mailbox: () => photos.mailbox.cloneNode() }
 })()

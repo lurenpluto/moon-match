@@ -1,3 +1,4 @@
+import MoonThemes from "../web/themes.js"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 process.chdir(fileURLToPath(new URL("../", import.meta.url)))
@@ -6,6 +7,9 @@ const data = (file) => "data:image/png;base64," + readFileSync("web/" + file).to
 const assets = Object.fromEntries(
   ["pantry", "friends", "logo", "night", "dawn", "midnight", "cream", "mailbox", "workshop"].map((key) => [key, data("art/" + key + ".png")]),
 )
+for (const key of MoonThemes.artwork) {
+  assets[key] = "data:image/webp;base64," + readFileSync("web/art/" + key + ".webp").toString("base64")
+}
 for (const key of ["snow", "morning", "oven"]) {
   assets[key] = "data:image/webp;base64," + readFileSync("web/art/trail-" + key + ".webp").toString("base64")
 }

@@ -51,7 +51,7 @@ const Journey = (() => {
     ["moon", "兔耳朵里的月印比较难够到，先从最窄的地方铺酱。"],
     ["moon", "月印上有果酱时，看看左右折叠能不能省下一步。"],
     ["moon", "每只杯子都有两枚月印，先把靠近杯底的那一对点亮。"],
-    ["10", "月印亮了就不会熄灭，余下的步数留给两种莓果。"],
+    ["10", "月印亮了就不会熄灭，余下的步数留给两种食材。"],
     ["cream", "露出半边的食材也被粘住了。紧挨着奶油消，就能擦掉一格。"],
     ["belt", "每走一步，烤盘顺时针转一格。免费的工具不会让它转动。"],
     ["eggs", "鸡蛋不能交换。先消鸡蛋正下方的点心，让它落进篮子。"],
@@ -92,7 +92,7 @@ const Journey = (() => {
 })()
 if (typeof module !== "undefined") module.exports = Journey
 
-function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectLevel, orderName, begin, best, game, active, focus }) {
+function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectLevel, orderName, begin, best, game, active, focus, wardrobe }) {
   const { stations, routes, chapters, sides } = Journey
   const progress = Journey.plan(best)
   const names = ["草莓兔", "花尾狐狸", "雨衣鸭", "滑轮鼠", "背篓熊", "蓝莓冻双胞胎"]
@@ -154,13 +154,13 @@ function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectL
       el("h3", "", lv.name))
     head.append(icon(12 + lv.guest, 300), title)
     if (best[id]) head.append(stars(best[id]))
-    const wish = el("p", "travel-wish", lv.line)
+    const wish = el("p", "travel-wish", Art.line(id))
     const goals = el("div", "travel-goals")
     for (const [k, goal] of Object.entries(lv.goals)) {
       const n = resume ? Bakery.remaining(lv, k, game.got, game.cover) : goal
       const item = el("span")
       item.append(icon(+k), el("b", "", n || "✓"))
-      item.title = Bakery.names[k] + " " + n
+      item.title = Art.name(k) + " " + n
       item.setAttribute("aria-label", item.title)
       goals.append(item)
     }
@@ -235,8 +235,12 @@ function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectL
     const journal = btn("", book, "travel-journal")
     journal.append(el("span", "", "手账"), el("small", "", progress.seals.filter((s) => s.earned).length + "/6"))
     const badge = el("div", "travel-rank")
-    badge.append(icon(2), el("strong", "", String(progress.stars)), el("span", "", progress.rank))
-    top.append(logo, badge, journal, btn("自由选关", () => selectLevel(returning), "alt travel-free"))
+    badge.append(Art.sprite(2, 110, false, MoonThemes.classic), el("strong", "", String(progress.stars)), el("span", "", progress.rank))
+    const themes = btn("", () => wardrobe(returning), "round dress")
+    themes.setAttribute("aria-label", "主题与音乐")
+    themes.title = "主题与音乐"
+    themes.append(Art.sprite(1, 96), el("span", "", "主题"))
+    top.append(logo, badge, themes, journal, btn("自由选关", () => selectLevel(returning), "alt travel-free"))
     const map = el("section", "trail")
     const img = el("img", "trail-art")
     img.src = window.moonArt?.[route.art] ?? "art/trail-" + route.art + ".webp"

@@ -64,6 +64,134 @@ async function revisitEnd(p) {
   assert.equal(await save(), record)
   assert.equal(await p.getAttribute("#sheet", "data-kind"), "result")
 }
+async function holidays() {
+  const p = await page(1366, 768)
+  await p.addInitScript(() => {
+    window.songs = []
+    const start = AudioBufferSourceNode.prototype.start
+    const stop = AudioBufferSourceNode.prototype.stop
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.loop) window.songs.push(this)
+      return start.apply(this, args)
+    }
+    AudioBufferSourceNode.prototype.stop = function (...args) {
+      this.stopped = true
+      return stop.apply(this, args)
+    }
+  })
+  const skin = (id) => '[data-skin="' + id + '"]'
+  const saved = () => p.evaluate(() => localStorage.getItem("moon-match.v7"))
+  const playing = async (id) => {
+    await p.waitForFunction((id) => {
+      const active = songs.filter((s) => !s.stopped)
+      const s = active[0]
+      return active.length === 1 && s.context.state === "running" && s.buffer.numberOfChannels === 2 &&
+        Math.round(s.buffer.duration) === (id === "christmas" ? 69 : 74) &&
+        s.buffer.getChannelData(0).subarray(0, 5000).some((x) => Math.abs(x) > .01)
+    }, id)
+  }
+  await load(p, standalone, true)
+  const initial = await p.evaluate(() => new Date().getMonth() === 11 ? "christmas" : "classic")
+  assert.equal(await p.getAttribute("body", "data-theme"), initial)
+  assert.equal(await p.evaluate(() => songs.length), 0)
+  await p.click(".travel-bar .dress")
+  await playing(initial)
+  assert.ok(await p.isChecked(".calendar input"))
+  await p.click(skin("christmas"))
+  await playing("christmas")
+  assert.equal(await p.getAttribute(skin("christmas"), "aria-pressed"), "true")
+  assert.equal(await p.locator(".samples canvas").count(), 12)
+  assert.match(await p.innerText(".music-row"), /驯鹿来敲门/)
+  await shot(p, "christmas-wardrobe")
+  for (const [width, height] of [[320, 568], [390, 844], [568, 320]]) {
+    await p.setViewportSize({ width, height })
+    assert.ok(await p.evaluate(() => {
+      const sheet = document.querySelector("#sheet")
+      return sheet.scrollWidth <= sheet.clientWidth + 1 && [...sheet.querySelectorAll(".skin,.music-row")].every((node) =>
+        node.scrollWidth <= node.clientWidth + 1)
+    }))
+  }
+  await p.setViewportSize({ width: 1366, height: 768 })
+  await p.click("#close")
+  assert.equal(await p.getAttribute("#sheet", "data-kind"), "journey")
+  await shot(p, "christmas-journey")
+  await p.click("#close")
+  assert.ok(await p.evaluate(() => document.querySelector(".back img").src.startsWith("data:image/webp;")))
+  assert.match(await p.getAttribute("#goal0", "aria-label"), /拐杖糖/)
+  await shot(p, "christmas-bakery")
+  await p.locator('.grid [data-type="0"]').first().hover()
+  await p.locator("#coach:not([hidden]) strong").filter({ hasText: "拐杖糖" }).waitFor()
+  const border = () => p.evaluate(() => {
+    const ctx = document.querySelector("#frame").getContext("2d")
+    const band = ctx.getImageData(700, 40, 600, 28)
+    return band.data.reduce((sum, value) => sum + value, 0)
+  })
+  const dark = await border()
+  const { a, b } = await p.evaluate(() => Bakery.hint(Game.state))
+  await p.click(pos(a))
+  await p.click(pos(b))
+  await ready(p)
+  const before = await state(p), original = await saved()
+  const lit = await border()
+  assert.notEqual(lit, dark)
+  assert.equal(before.used, 1)
+  const frame = () => p.evaluate(() => document.querySelector("#frame").getContext("2d").getImageData(700, 700, 1, 1).data.join())
+  const color = await frame()
+  await p.click("#themes")
+  await p.click(skin("classic"))
+  await playing("classic")
+  assert.notEqual(color, await frame())
+  assert.doesNotMatch(await p.getAttribute("#goal0", "aria-label"), /拐杖糖/)
+  await p.focus("#music-volume")
+  await p.keyboard.press("Home")
+  await p.waitForFunction(() => songs.every((s) => s.stopped))
+  assert.equal(await p.getAttribute("#sound", "aria-label"), "关闭声音")
+  await p.click(skin("christmas"))
+  await p.click("#close")
+  assert.equal(color, await frame())
+  assert.equal(lit, await border())
+  assert.deepEqual(await state(p), before)
+  assert.equal(await saved(), original)
+  await p.reload()
+  await ready(p)
+  await p.getByText("接着烤", { exact: true }).click()
+  assert.equal(await p.getAttribute("body", "data-theme"), "christmas")
+  assert.deepEqual(await state(p), before)
+  await p.click("#themes")
+  assert.equal(await p.inputValue("#music-volume"), "0")
+  assert.equal(await p.evaluate(() => songs.length), 0)
+  await p.getByText("开音乐", { exact: true }).click()
+  await playing("christmas")
+  await p.focus("#music-volume")
+  await p.keyboard.press("ArrowRight")
+  assert.equal(await p.inputValue("#music-volume"), "41")
+  await p.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true })
+    document.dispatchEvent(new Event("visibilitychange"))
+  })
+  await p.waitForFunction(() => songs[0].context.state === "suspended")
+  await p.evaluate(() => {
+    delete document.hidden
+    document.dispatchEvent(new Event("visibilitychange"))
+  })
+  await playing("christmas")
+  assert.equal(await p.evaluate(() => songs.length), 1)
+  await p.check(".calendar input")
+  assert.equal(await p.getAttribute("body", "data-theme"), initial)
+  await p.click("#close")
+  await p.click("#sound")
+  await p.waitForFunction(() => songs.every((s) => s.stopped))
+  await p.reload()
+  await ready(p)
+  await p.getByText("接着烤", { exact: true }).click()
+  await p.click("#themes")
+  assert.ok(await p.isVisible(".unmute"))
+  assert.equal(await p.evaluate(() => songs.length), 0)
+  await p.click(".unmute")
+  await playing(initial)
+  await p.close()
+  console.log("节日换装、订单、小抄、续局不变、离线曲目、音量、总静音和切后台通过")
+}
 async function journey() {
   const p = await page(390, 844, { hasTouch: true, isMobile: true })
   const selected = (id) => p.locator('[data-station="' + id + '"][aria-pressed=true]')
@@ -294,7 +422,7 @@ async function walkthrough() {
   await p.locator(".card").first().click()
   assert.ok((await state(p)).slow)
   await p.click("#sound")
-  assert.equal(await p.getAttribute("#sound", "aria-label"), "开启音效")
+  assert.equal(await p.getAttribute("#sound", "aria-label"), "开启声音")
   await p.close()
 }
 async function guidance() {
@@ -906,7 +1034,7 @@ async function responsive() {
       const icon = new Image()
       icon.src = document.querySelector('link[rel="icon"]').href
       await icon.decode()
-      return img && img.naturalWidth > 1000 && img.src.startsWith("data:image/png;") &&
+      return img && img.naturalWidth > 1000 && /^data:image\/(?:png|webp);/.test(img.src) &&
         icon.src.startsWith("data:image/png;") && icon.naturalWidth === 256 && icon.naturalHeight === 256
     }),
   )
@@ -985,7 +1113,7 @@ async function continuation() {
   await ready(p)
   await p.click('#sheet[data-kind=journey] #close')
   assert.equal((await state(p)).recipe.name, "星夜双子")
-  assert.equal(await p.getAttribute("#sound", "aria-label"), "开启音效")
+  assert.equal(await p.getAttribute("#sound", "aria-label"), "开启声音")
   const next = await p.evaluate(() => {
     const one = Bakery.play(Game.state, { a: 31, b: 24 }).g
     const two = Bakery.play(one, { a: 25, b: 24 }).g
@@ -1867,6 +1995,7 @@ try {
   await Promise.all([walkthrough(), extraTime()])
   await mobile()
   await journey()
+  await holidays()
   await Promise.all([responsive(), continuation()])
   await Promise.all([guidance(), trials(), lucky()])
   await Promise.all([midnight(), breakfast(), workshop()])

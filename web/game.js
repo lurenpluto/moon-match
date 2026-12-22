@@ -31,8 +31,37 @@ const Game = (() => {
     if (drill) return
     warn(store.write({ stars: best, sound, recipes: customRecipes, cards, game: g, lessons, seen: [...seen] }))
   }
+  const ambience = MoonThemes.read()
+  let costume, playMusic, interacted = false, lastVolume = ambience.volume || 40
+  function updateMusic() {
+    if (!interacted || !costume || !window.AudioContext || document.hidden) return
+    try {
+      const value = sound ? ambience.volume : 0
+      if (value) {
+        audio ??= new AudioContext()
+        playMusic ??= BakeryMusic.player(audio)
+        if (audio.state !== "running") audio.resume().catch(() => {})
+      }
+      playMusic?.(costume.id, value)
+    } catch {}
+  }
+  function unlock(event) {
+    if (!event.isTrusted || event.repeat || !g || event.target.closest("#sound")) return
+    if (interacted && (!audio || audio.state === "running")) return
+    interacted = true
+    updateMusic()
+  }
+  document.addEventListener("click", unlock, true)
+  document.addEventListener("pointerup", unlock, true)
+  document.addEventListener("keydown", unlock, true)
+  function pauseAudio() {
+    if (audio?.state === "running") audio.suspend().catch(() => {})
+  }
+  window.addEventListener("pagehide", pauseAudio)
+  window.addEventListener("pageshow", updateMusic)
+  document.addEventListener("visibilitychange", () => document.hidden ? pauseAudio() : updateMusic())
   function note(freq, time = .13, delay = 0, type = "sine", end = freq * 1.035, volume = .085) {
-    if (!sound || !window.AudioContext) return
+    if (!sound || document.hidden || !window.AudioContext) return
     try {
       audio ??= new AudioContext()
       if (audio.state === "suspended") audio.resume().catch(() => {})
@@ -110,9 +139,10 @@ const Game = (() => {
       : g.recipe
       ? B.describe(g.recipe)
       : "四连做擀面杖，五连做月光可颂"
-    $("#tip").textContent = msg || text
+    $("#tip").textContent = Art.words(msg || text)
     if (msg && !grid.querySelector(".direction,.guide")) tipTimer = setTimeout(() => tip(), 2400)
   }
+  let illuminated
   function drawGoals(got, score, cover = g.cover) {
     if (drill) {
       const { card, solved } = drill
@@ -122,15 +152,22 @@ const Game = (() => {
       $("#bread").textContent = got[10] - card.start.got[10]
       return
     }
-    for (const [k, goal] of Object.entries(level().goals)) {
+    const goals = Object.entries(level().goals)
+    let delivered = 0
+    for (const [k, goal] of goals) {
       const box = $("#goal" + k)
       const left = B.remaining(level(), k, got, cover)
+      delivered += Math.max(0, 1 - left / goal)
       if (box.lastChild.textContent !== (left ? String(left) : "✓")) lift(box)
       box.lastChild.textContent = left || "✓"
       if (+k === B.MOON && !left && !box.classList.contains("done")) box.firstChild.replaceWith(Art.moon())
       box.classList.toggle("done", !left)
-      box.setAttribute("aria-label", B.names[k] + "还需" + left)
-      box.title = +k === 24 ? "剩余面团 " + left : B.names[k] + " " + Math.min(got[k], goal) + " / " + goal
+      box.setAttribute("aria-label", Art.name(k) + "还需" + left)
+      box.title = +k === 24 ? "剩余面团 " + left : Art.name(k) + " " + Math.min(got[k], goal) + " / " + goal
+    }
+    if (costume.lights && illuminated !== delivered) {
+      illuminated = delivered
+      Art.frame($("#frame"), level(), delivered / goals.length)
     }
     $("#score").textContent = score
     $("#bread").textContent = got[10]
@@ -145,7 +182,7 @@ const Game = (() => {
     }
     node.classList.toggle("special", B.power(id))
     node.replaceChildren(icon(id))
-    node.setAttribute("aria-label", (board.row(i) + 1) + "行" + (board.col(i) + 1) + "列 " + B.names[id])
+    node.setAttribute("aria-label", (board.row(i) + 1) + "行" + (board.col(i) + 1) + "列 " + Art.name(id))
   }
   function coverTile(node, layers, cover, i) {
     node.querySelectorAll(".shell").forEach((c) => c.remove())
@@ -187,7 +224,7 @@ const Game = (() => {
     coverTile(node, layers, cover, i)
     const what = layers === 3 ? "面粉霜和糖丝" : B.names[B.coating(layers)]
     const text = layers === B.TIN ? "曲奇盒，消除盒子周围的食材开盖" :
-      B.names[+node.dataset.type] + (layers ? "，" + what + "覆盖，消除上下左右的食材解开" : "")
+      Art.name(+node.dataset.type) + (layers ? "，" + what + "覆盖，消除上下左右的食材解开" : "")
     node.setAttribute("aria-label", (board.row(i) + 1) + "行" + (board.col(i) + 1) + "列 " + text)
   }
   function drawCover(cover, got) {
@@ -388,11 +425,12 @@ const Game = (() => {
     $(".dock").hidden = tool === "fold"
     $("#foldMenu").hidden = tool !== "fold"
     $("#cook").classList.toggle("active", !!drill || !!g.recipe)
-    $("#cook").title = drill ? "查看练习单或重试" : g.recipe ? B.describe(g.recipe) : "自选配方"
+    $("#cook").title = drill ? "查看练习单或重试" : g.recipe ? Art.words(B.describe(g.recipe)) : "自选配方"
   }
   function draw() {
     Art.morning(!!(level().moons || level().cream))
-    Art.frame($("#frame"), level())
+    illuminated = undefined
+    if (drill || !costume.lights) Art.frame($("#frame"), level())
     grid.replaceChildren()
     $("#effects").style.setProperty("--n", board.n)
     workshop(grid, level())
@@ -440,7 +478,7 @@ const Game = (() => {
       el("span", "ordinal", g.cover ? "" : " 关"),
       " · " + level().name,
     )
-    $("#line").textContent = level().line
+    $("#line").textContent = Art.line(g.level)
     $("#goals").replaceChildren()
     for (const k of Object.keys(level().goals)) {
       const box = el("div", "goal")
@@ -520,13 +558,13 @@ const Game = (() => {
     for (const k of g.cover?.[i] ? info.area : info.breaks ?? []) pieces[k].classList.add("contact")
     const head = el("div", "coach-name")
     const id = g.cover?.[i] === B.TIN ? 23 : g.tiles[i]
-    head.append(icon(id, 100), el("strong", "", B.names[id]), el("small", "", info.badge))
+    head.append(icon(id, 100), el("strong", "", Art.name(id)), el("small", "", info.badge))
     const formula = el("div", "formula")
     if (info.pattern) formula.append(diagram(info.pattern, board))
-    formula.append(el("span", "", info.label), el("span", "yields", "➜"))
+    formula.append(el("span", "", Art.words(info.label)), el("span", "yields", "➜"))
     if (info.symbol != null) formula.append(icon(info.symbol, 84))
-    formula.append(el("b", "", info.value))
-    coach.replaceChildren(head, el("p", "", info.text), formula)
+    formula.append(el("b", "", Art.words(info.value)))
+    coach.replaceChildren(head, el("p", "", Art.words(info.text)), formula)
     inspected = node
     node.classList.add("inspect")
     node.setAttribute("aria-describedby", "coach")
@@ -666,7 +704,7 @@ const Game = (() => {
   function journey(focus) {
     if (busy || drill) return
     journeyView({ el, btn, group, icon, stars, open, close, lesson, selectLevel, orderName, begin,
-      best, game: g, active: inProgress(g), focus })
+      best, game: g, active: inProgress(g), focus, wardrobe })
   }
   function spark(i) {
     if (reduced.matches) return
@@ -1779,7 +1817,7 @@ const Game = (() => {
         card.goal === "oven" ? "救出 " + data.rescued + " 只牛角包" : data.buns + " 包 · " + data.stamps + " 月印"
       summary.append(el("strong", "", label), el("span", "", data.lines.length + " 手 · " + result))
       const moves = el("ol")
-      for (const line of data.lines) moves.append(el("li", "", line))
+      for (const line of data.lines) moves.append(el("li", "", Art.words(line)))
       const spent = [data.pin < card.start.pin && "擀一行", data.fold < card.start.fold && "折叠"].filter(Boolean)
       item.append(summary, moves, el("small", "", "消耗 " + data.cost + " 步 · " + (spent.length ? "用了" + spent.join("和") : "未用工具")))
       if (data.made.length) item.append(el("div", "note", "做出" + data.made.join("、")))
@@ -1877,7 +1915,7 @@ const Game = (() => {
             ? " active"
             : ""),
       )
-      b.append(el("b", "", r?.name ?? "经典烘焙"), el("small", "", B.describe(r)))
+      b.append(el("b", "", r?.name ?? "经典烘焙"), el("small", "", Art.words(B.describe(r))))
       return b
     }
     for (const r of [null, ...B.recipes, ...customRecipes]) recipes.append(recipeButton(r))
@@ -1895,7 +1933,7 @@ const Game = (() => {
         const box = el("div", "recipe")
         box.append(
           el("b", "", result.name),
-          el("small", "", B.describe(result)),
+          el("small", "", Art.words(B.describe(result))),
           btn("收进配方册并使用", () => choose(result), "action"),
         )
         msg.replaceChildren(box)
@@ -1941,16 +1979,93 @@ const Game = (() => {
     open("本店配方", nodes, "recipes")
     if (draft) input.scrollIntoView({ block: "center" })
   }
+  function applyTheme() {
+    const wanted = MoonThemes.choose(ambience.choice)
+    const skin = Art.available(wanted) ? wanted : MoonThemes.classic
+    if (costume === skin) return
+    costume = skin
+    Art.use(skin)
+    $("#themes").replaceChildren(icon(skin.badge, 96))
+    if (g) draw()
+    updateMusic()
+  }
+  function wardrobe(back) {
+    if (busy) return
+    const list = el("div", "styles")
+    const follow = el("input"), calendar = el("label", "calendar")
+    follow.type = "checkbox"
+    follow.onchange = () => choose(follow.checked ? "auto" : costume.id)
+    calendar.append(follow, "跟随节日", el("small", "", "12 月自动换上圣诞装"))
+    const music = el("div", "music-row")
+    const slider = el("input"), output = el("output"), title = el("strong")
+    slider.type = "range"
+    slider.min = 0
+    slider.max = 100
+    slider.id = "music-volume"
+    slider.setAttribute("aria-label", "音乐音量")
+    slider.oninput = () => setVolume(+slider.value)
+    const toggle = btn("", () => setVolume(ambience.volume ? 0 : lastVolume), "alt")
+    const unmute = btn("已静音 · 开启声音", () => {
+      toggleSound()
+      refresh()
+    }, "alt unmute")
+    function refresh() {
+      follow.checked = ambience.choice === "auto"
+      for (const node of list.children) node.setAttribute("aria-pressed", node.dataset.skin === costume.id)
+      title.textContent = "♫  " + costume.song
+      slider.value = ambience.volume
+      output.textContent = ambience.volume + "%"
+      toggle.textContent = ambience.volume ? "关音乐" : "开音乐"
+      unmute.hidden = sound
+    }
+    function choose(choice) {
+      ambience.choice = choice
+      MoonThemes.write(ambience)
+      applyTheme()
+      refresh()
+    }
+    function setVolume(value) {
+      if (value) lastVolume = value
+      ambience.volume = value
+      MoonThemes.write(ambience)
+      updateMusic()
+      refresh()
+    }
+    for (const skin of MoonThemes.all) {
+      const option = btn("", () => choose(skin.id), "skin")
+      option.dataset.skin = skin.id
+      option.disabled = !Art.available(skin)
+      const samples = el("span", "samples")
+      if (!option.disabled) {
+        option.append(Art.backdrop(skin))
+        for (let i = 0; i < 6; i++) {
+          const treat = Art.sprite(i, 120, false, skin)
+          treat.title = (skin.names?.[i] ?? B.names[i]) + (skin.names ? " · " + B.names[i] : "")
+          samples.append(treat)
+        }
+        option.setAttribute("aria-label", skin.title + "，" + (skin.names ?? B.names.slice(0, 6)).join("、"))
+      }
+      option.append(el("strong", "", skin.title), el("small", "", option.disabled ? "插画未载入" : "♫ " + skin.song), samples)
+      list.append(option)
+    }
+    music.append(title, toggle, slider, output)
+    refresh()
+    open("主题与音乐", [list, calendar, music, unmute, btn(back ? "回到旅程" : "接着烤", close, "action")], "wardrobe", back)
+  }
+  $("#themes").onclick = () => wardrobe()
   function volume() {
     $("#sound use").setAttribute("href", sound ? "#volume" : "#mute")
-    $("#sound").setAttribute("aria-label", sound ? "关闭音效" : "开启音效")
+    $("#sound").setAttribute("aria-label", sound ? "关闭声音" : "开启声音")
+    updateMusic()
   }
-  $("#sound").onclick = () => {
+  function toggleSound() {
+    interacted = true
     sound = !sound
     volume()
     save()
     note(659)
   }
+  $("#sound").onclick = toggleSound
   $("#journey").onclick = () => journey()
   $("#levels").onclick = () => drill ? leavePractice() : selectLevel()
   $("#reset").onclick = () => drill ? retryPractice() : restart()
@@ -1979,7 +2094,7 @@ const Game = (() => {
       const pair = el("span")
       const text = +id === 24 ? "剩 " + B.remaining(lv, id, game.got, game.cover) : Math.min(game.got[id], goal) + "/" + goal
       pair.append(icon(+id), text)
-      pair.setAttribute("aria-label", B.names[id] + " " + text)
+      pair.setAttribute("aria-label", Art.name(id) + " " + text)
       targets.append(pair)
     }
     details.append(
@@ -2144,6 +2259,7 @@ const Game = (() => {
     try {
       const login = identify()
       const [first] = await Promise.all([Promise.race([login, waitFor(3000)]), Art.load()])
+      applyTheme()
       await applyIdentity(first)
       $("#pin span").append(icon(6))
       $("#fold span").append(icon(8))

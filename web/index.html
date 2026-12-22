@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#44213c">
 <meta name="application-name" content="月光消消乐">
-<meta name="version" content="0.6.2">
+<meta name="version" content="0.6.3">
 <title>月光消消乐 · 月亮面包房</title>
 <link rel="icon" type="image/png" sizes="256x256" href="icon.png?v=8c9c99c7">
 <link rel="stylesheet" href="game.css">
@@ -18,6 +18,8 @@
 <script defer src="sync.js"></script>
 <script defer src="post.js"></script>
 <script defer src="mailbox.js"></script>
+<script defer src="themes.js"></script>
+<script defer src="music.js"></script>
 <script defer src="art.js"></script>
 <script defer src="recipe.js"></script>
 <script defer src="postoffice.js"></script>
@@ -40,7 +42,8 @@
   <button class="round wide" id="levels" title="选关"><svg><use href="#map"/></svg>选关</button>
   <span class="gap"></span>
   <button class="round" id="reset" aria-label="重新开始" title="重新开始"><svg><use href="#again"/></svg></button>
-  <button class="round" id="sound" aria-label="关闭音效" title="音效"><svg><use href="#volume"/></svg></button>
+  <button class="round dress" id="themes" aria-label="主题与音乐" title="主题与音乐" aria-haspopup="dialog"></button>
+  <button class="round" id="sound" aria-label="关闭声音" title="音乐和音效"><svg><use href="#volume"/></svg></button>
   <button class="round" id="help" aria-label="玩法说明" title="玩法说明"><svg><use href="#guide"/></svg></button>
 </header>
 <main id="game" aria-label="月亮面包房" inert>

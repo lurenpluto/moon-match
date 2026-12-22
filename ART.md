@@ -16,6 +16,33 @@
 
 ## 最终提示词
 
+### 圣诞烤坊
+
+用 Codex 内置 imagegen 生成两张新图，保留透明通道并转成 WebP 随游戏打包。原味图集保持原样。四套棋盘底色沿用关卡的色号。糖果包边、绿松枝和小灯在 Canvas 上沿实际轮廓绘制。每类目标各占相同的一段进度，按已完成比例相加，从正上方顺时针点亮灯串。灯光完全由当前订单推算，过关后不会重置别的进度。
+
+#### web/art/christmas.webp
+
+以 `web/art/pantry.png` 为质感参考，透明背景开关为 `true`。六枚棋子的切片坐标在 `web/themes.js`。
+
+```text
+Use case: stylized-concept. Asset type: a single 3-column by 2-row transparent sprite atlas of six NEW original Christmas bakery match-3 pieces. The provided pantry image is our game's style reference ONLY. Match its plump 2.5D hand-painted polished edible material, crisp warm fine dark caramel contour, luminous upper left highlights, depth and saturation. New subjects. The entire output image is landscape 3:2, EXACTLY six separate chunky icons, each centered and equally scaled inside its own square cell with generous transparent gutters, all fully inside image, clear at 42 px.
+Top left: one thick, hooked vivid ruby red and white diagonally striped strawberry candy cane, tilted at 35 degrees so the silhouette fills the square, with a shiny little red ribbon at its neck, mostly scarlet.
+Top center: one adorable round WHITE milk marshmallow snowman, plump round body and big round head with two chocolate eyes, happy smile and tiny orange carrot nose, small sky blue knitted hat and scarf, white is dominant.
+Top right: a single buttery YELLOW GOLD bell-shaped shortbread cookie like a Christmas bell with a raised clapper and little loop, gleaming golden-yellow butter glaze, with one tiny piped icing star, dominant color yellow.
+Bottom left: one spherical dark BLUEBERRY BLUE / VIOLET glossy Christmas bauble bonbon with a single bold pale blue snowflake icing symbol on front and a small gold cap on top.
+Bottom center: one triangular deep GREEN tiered Christmas tree made of piped bright mint-green buttercream with tiny red sugar pearls and a small gold star on top, tiny biscuit base. Broad lush tiers.
+Bottom right: one adorable smiling round toasted BROWN reindeer gingerbread face cookie with two stubby chocolate antlers and ears, cream muzzle, red candy nose, two chocolate dot eyes.
+Exactly these six. Bold, SIMPLE clearly different silhouettes. NO plates, no background, no checkerboard, no white sticker borders, no ground shadows, no tiles or dividing lines, no letters, no extra elements. Genuine transparent alpha background.
+```
+
+#### web/art/christmas-room.webp
+
+透明背景开关为 `false`。竖屏侧重左边的雪窗，明信片侧重右边的圣诞树。
+
+```text
+Use case: illustration-story. A finished original ultra wide 16:9 landscape full bleed background painting for a cozy moonlit Christmas bakery puzzle game. BACKGROUND ONLY, no board, no user interface, no graphic overlay, no writing or watermark. Rich lovingly hand painted 2.5D animated storybook style with soft painterly textures, slightly chunky rounded forms, magical warm golden light, clear silhouettes, lovely saturated cranberry red, fir green, golden dough and wintry deep blue. Eye level in a timber bakery looking across an empty worn honey wood counter in bottom quarter. Framing composition is essential. In the far LEFT 16 percent an arched window looking out to a blue snowy village at night, glowing crescent moon above snow roofs, with a small lantern, red Christmas stocking and a steaming cup of cocoa with red-and-white candy cane on the counter in lower left corner. In the far RIGHT 17 percent a lush Christmas tree with warm glowing fairy lights, shiny red & gold glass ornaments, a few gingerbread man cookies hung as ornaments, tasteful small presents in red ribbons and a plate of golden Christmas bread at lower right corner. Along the very top edge an evergreen garland with a few red bows and softly glowing tiny golden lights strung in arcs. Absolutely keep broad middle 65 percent softly defocused, quiet and darker with deep warm-toned wooden bakery shelves fading into shadow, a hint of fireplace glow, uncluttered for game pieces to be overlaid later. Keep all detail concentrated in far side edges, very top edge and bottom corners. Gentle warm light bouncing around, inviting depth. No characters, no letters, no border, no snow indoors.
+```
+
 ### web/art/workshop.png
 
 透明背景开关为 `true`。

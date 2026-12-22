@@ -13,6 +13,7 @@ import {
   sha,
   versionTag,
 } from "./pack.mjs"
+import MoonThemes from "../web/themes.js"
 import { execFile } from "node:child_process"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
@@ -286,6 +287,8 @@ export async function probe(candidate, info, get = localHttps) {
       ["/advice.js", "const BakerTips ="],
       ["/lessons.js", "const Lessons ="],
       ["/practice.js", "const Practice ="],
+      ["/themes.js", "const MoonThemes ="],
+      ["/music.js", "const BakeryMusic ="],
       ["/art.js", "const Art ="],
       ["/recipe.js", "const Chef ="],
       ["/game.css", ".tray"],
@@ -302,11 +305,11 @@ export async function probe(candidate, info, get = localHttps) {
       throw Error("尚未读到游戏插画 " + path)
     }
   }
-  for (const key of ["snow", "morning", "oven"]) {
-    const path = "/art/trail-" + key + ".webp"
+  for (const key of ["trail-snow", "trail-morning", "trail-oven", ...MoonThemes.artwork]) {
+    const path = "/art/" + key + ".webp"
     const image = await get(host, path)
     if (image.toString("ascii", 0, 4) !== "RIFF" || image.toString("ascii", 8, 12) !== "WEBP") {
-      throw Error("尚未读到旅程插画 " + path)
+      throw Error("尚未读到游戏插画 " + path)
     }
   }
   return "https://" + host + "/"
