@@ -11,7 +11,7 @@ const Post = require("../web/post.js")
 const Mailbox = require("../web/mailbox.js")
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/1sAAAAASUVORK5CYII=", "base64")
-const [sample] = P.candidates(B.start(), [], P.rules("", "auto", 3, "none"))
+const [sample] = P.candidates(B.start(), [], P.rules("", "bun", 3, "none"), 0)
 const letter = Post.create({ ...sample, order: "secret", original: ["move"], clue: "unlisted" }, "月光蛋糕 🌙", "请试试复烤！")
 const packet = Post.embed(png, letter)
 

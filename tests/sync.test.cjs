@@ -9,6 +9,8 @@ const P = require("../web/practice.js")
 
 const zone = "patisserie.test", user = "alice"
 const scope = S.scopeOf(zone, user)
+const did = "did:example:alice"
+const localKey = "moon-match.v8.account." + encodeURIComponent(JSON.stringify([zone, user, S.app, did]))
 const id = "user/" + S.app + "/alice/saves"
 const key = "profile.json"
 const recipes = [0, 1].map((flavor) => ({ name: "双子月光", flavor, effect: "twins" }))
@@ -38,12 +40,12 @@ function backend() {
       this.body = body
       this.version++
       if (this.lost) throw Error("lost")
-      return { bucket_id: id, key, version: this.version }
+      return { bucket_id: id, key, obj_id: "obj-" + this.version, version: this.version }
     },
     get book() { return JSON.parse(this.body) },
   }
   const remote = S.bucket(server, id, async () => {})
-  const open = (opts) => S.open({ user, zone, storage: memory(), remote, ...opts })
+  const open = (opts) => S.open({ user, zone, did, storage: memory(), remote, ...opts })
   return { server, remote, open }
 }
 function change(device, fields) {
@@ -61,16 +63,21 @@ test("空账号不会抢先建档，v5 只迁移当前身份，切换 Zone 或�
   storage.setItem("moon-match.v5.account.alice", old)
   storage.setItem("moon-match.v5", JSON.stringify({ ...Save.fresh(), game: B.start(4) }))
   const upgraded = open({ storage })
+  assert.equal(upgraded.offer(), undefined)
+  await upgraded.sync()
+  assert.equal(server.writes, 0)
+  assert.equal(upgraded.offer().label, "旧版账号")
+  assert.equal(upgraded.claim(upgraded.offer()), true)
   await upgraded.sync()
   assert.equal(server.book.scope, scope)
   assert.equal(server.book.runs[0].game.level, 3)
   assert.equal(server.book.stars[0], 2)
-  assert.equal(server.book.sound.value, false)
+  assert.equal(server.book.sound.value, true)
   assert.deepEqual(server.book.recipes, [recipes[0]])
   assert.equal(storage.getItem("moon-match.v5.account.alice"), old)
   assert.equal(S.open({ storage }).data.game.level, 4)
-  assert.equal(S.open({ storage, zone, user: "bob" }).data.game.level, 0)
-  assert.equal(S.open({ storage, zone: "other.test", user }).data.game.level, 0)
+  assert.equal(S.open({ storage, zone, did: "did:example:bob", user: "bob" }).data.game.level, 0)
+  assert.equal(S.open({ storage, zone: "other.test", did, user }).data.game.level, 0)
   const reload = open({ storage })
   await reload.sync()
   assert.deepEqual(reload.data, upgraded.data)
@@ -177,7 +184,7 @@ test("同时首写和旧版本更新自动重读，写成功后丢回执也不�
   server.lost = true
   change(a, { recipes: [recipes[1]] })
   await a.sync()
-  assert.match(a.status, /暂不可用/)
+  assert.match(a.status, /待核实/)
   assert.deepEqual(server.book.recipes, [recipes[1]])
   server.lost = false
   await a.sync()
@@ -288,7 +295,7 @@ test("v6 缓存和用户桶在同一身份下升级，保留写入者、分支�
   change(device, { game: B.start(19), stars: star(3), cards: [cards[0]], recipes })
   await device.sync()
   const suffix = ".account." + encodeURIComponent(scope)
-  const cached = JSON.parse(storage.getItem("moon-match.v7" + suffix))
+  const cached = JSON.parse(storage.getItem(localKey))
   const previous = { ...cached.book, version: 6, stars: cached.book.stars.slice(0, 20) }
   server.body = JSON.stringify(previous)
   const original = JSON.stringify({ writer: cached.writer, book: previous })
@@ -298,7 +305,8 @@ test("v6 缓存和用户桶在同一身份下升级，保留写入者、分支�
   assert.equal(migrated.warning, "")
   assert.deepEqual(migrated.data, device.data)
   assert.equal(old.getItem("moon-match.v6" + suffix), original)
-  assert.deepEqual(JSON.parse(old.getItem("moon-match.v7" + suffix)), cached)
+  assert.equal(JSON.parse(old.getItem(localKey)).writer, cached.writer)
+  assert.deepEqual(JSON.parse(old.getItem(localKey)).book, cached.book)
   const before = server.writes
   await migrated.sync()
   assert.equal(server.writes, before + 1)
@@ -338,4 +346,257 @@ test("只有 v6 用户桶时合并 v7 本机进度，新格式损坏时保留两
   assert.match(second.status, /不兼容/)
   assert.equal(server.body, original)
   assert.equal(second.data.choices.length, 2)
+})
+
+test("会话过期只重读存档一次，身份变化中止，写入、寄信和 AI 请求不重放", async () => {
+  const expired = Object.assign(Error("expired"), { status: 401 })
+  const refresh = []
+  const check = async (force = false) => refresh.push(force)
+  let calls = 0
+  const load = async () => {
+    calls++
+    if (calls === 1) throw expired
+    return 4
+  }
+  assert.equal(await S.authorized(check, load, true), 4)
+  assert.equal(calls, 2)
+  assert.deepEqual(refresh, [false, true, false])
+
+  calls = 0
+  const switched = async (force) => { if (force) throw Error("changed") }
+  await assert.rejects(S.authorized(switched, load, true), /changed/)
+  assert.equal(calls, 1)
+  for (const error of [expired, Object.assign(Error("expired"), { code: "invalid_token" })]) {
+    calls = 0
+    refresh.length = 0
+    await assert.rejects(S.authorized(check, async () => {
+      calls++
+      throw error
+    }), /expired/)
+    assert.equal(calls, 1)
+    assert.deepEqual(refresh, [false, true])
+  }
+})
+
+test("禁止访问和网络故障不会触发身份重试或再次提交", async () => {
+  for (const status of [403, 503]) {
+    const refresh = []
+    let calls = 0
+    const check = async (force = false) => refresh.push(force)
+    await assert.rejects(S.authorized(check, async () => {
+      calls++
+      throw Object.assign(Error("refused"), { status })
+    }, true), /refused/)
+    assert.equal(calls, 1)
+    assert.deepEqual(refresh, [false])
+  }
+})
+
+test("已确认的远端消失时重开不补写，只有确认恢复并重查仍缺档才可首写", async () => {
+  const { server, open } = backend()
+  const storage = memory()
+  const first = open({ storage })
+  change(first, { stars: star(2) })
+  await first.sync()
+  assert.deepEqual(first.progress, { version: 1, revision: 1, confirmed: 1 })
+  server.body = null
+  server.version = 0
+  const next = open({ storage })
+  await next.sync()
+  assert.match(next.status, /缺失/)
+  assert.equal(next.missing, true)
+  change(next, { game: B.start(2) })
+  await next.sync()
+  assert.equal(next.progress.confirmed, 1)
+  assert.equal(server.writes, 1)
+  assert.equal(server.body, null)
+  await next.sync(true)
+  assert.equal(server.writes, 2)
+  assert.deepEqual(server.book.stars, star(2))
+  assert.equal(server.book.runs[0].game.level, 2)
+  assert.equal(next.progress.confirmed, 2)
+  assert.equal(next.missing, false)
+})
+
+test("读到的版本也保留，延后合并、重开、版本回退和清档后重新出现均不能越过保护", async () => {
+  const { server, open } = backend()
+  const writer = open()
+  change(writer, { game: B.start(4) })
+  await writer.sync()
+  server.version = 20
+  const storage = memory()
+  const first = open({ storage, safe: () => false })
+  await first.sync()
+  assert.equal(first.data.game.level, 0)
+  assert.equal(first.progress.version, 20)
+  const next = open({ storage })
+  change(next, { stars: star(2) })
+  const old = server.body
+  server.body = null
+  await next.sync()
+  assert.equal(next.missing, true)
+  server.version = 10
+  server.body = old
+  await next.sync(true)
+  assert.match(next.status, /回退/)
+  assert.equal(next.data.game.level, 0)
+  assert.equal(next.progress.version, 20)
+  assert.equal(server.writes, 1)
+  server.body = null
+  await next.sync()
+  server.version = 21
+  server.body = old
+  await next.sync(true)
+  assert.match(next.status, /重新出现/)
+  assert.equal(server.writes, 1)
+  assert.equal(next.progress.version, 21)
+  await next.sync()
+  assert.equal(next.progress.version, 22)
+  assert.equal(next.data.game.level, 4)
+  assert.equal(server.writes, 2)
+})
+
+test("首写已冲突再读却缺失时跨刷新暂停，写入期间的新修改不被旧回执确认", async () => {
+  const { server, open } = backend()
+  const storage = memory()
+  const first = open({ storage })
+  change(first, { stars: star(2) })
+  server.before = async () => { server.version = 3 }
+  await first.sync()
+  server.version = 0
+  const next = open({ storage })
+  await next.sync()
+  assert.equal(next.missing, true)
+  assert.equal(server.writes, 0)
+  server.before = async () => { change(next, { stars: star(3) }) }
+  await next.sync(true)
+  assert.equal(server.book.stars[0], 2)
+  assert.deepEqual(next.progress, { version: 1, revision: 2, confirmed: 1 })
+  next.dispose()
+  server.before = null
+  const last = open({ storage })
+  await last.sync()
+  assert.deepEqual(last.progress, { version: 2, revision: 2, confirmed: 2 })
+  assert.equal(server.book.stars[0], 3)
+})
+
+test("v7 旧缓存升级时保留原件，缺档先暂停，换 DID 不复用旧缓存", async () => {
+  const { server, open } = backend()
+  const storage = memory()
+  const device = open()
+  change(device, { stars: star(3), game: B.start(12) })
+  await device.sync()
+  const key = "moon-match.v7.account." + encodeURIComponent(scope)
+  const original = JSON.stringify({ writer: device.writer, book: server.book })
+  storage.setItem(key, original)
+  server.body = null
+  server.version = 0
+  const upgrade = open({ storage })
+  assert.equal(upgrade.data.game.level, 12)
+  assert.equal(storage.getItem(key), original)
+  const other = open({ storage, did: "did:example:different" })
+  assert.equal(other.data.game.level, 0)
+  await upgrade.sync()
+  assert.equal(upgrade.missing, true)
+  assert.equal(server.writes, 1)
+  assert.equal(server.body, null)
+})
+
+test("登录先读账号，明示认领访客档，来源变化、认领后换号及断网重开都不重复带入", async () => {
+  const { server, open } = backend()
+  const storage = memory()
+  const guest = S.open({ storage })
+  change(guest, { game: B.start(5), stars: star(2), sound: false, cards: [cards[1]], recipes })
+  const peer = open()
+  change(peer, { game: B.start(4), stars: star(1), cards: [cards[0]] })
+  await peer.sync()
+  const login = open({ storage })
+  assert.equal(login.offer(), undefined)
+  await login.sync()
+  assert.equal(login.data.game.level, 4)
+  assert.equal(server.writes, 1)
+  const candidate = login.offer()
+  assert.equal(candidate.label, "本机访客")
+  change(guest, { game: B.start(6) })
+  assert.equal(login.claim(candidate), false)
+  const original = storage.getItem("moon-match.v7")
+  assert.equal(login.claim(login.offer()), true)
+  assert.equal(login.offer(), undefined)
+  login.dispose()
+  const reload = open({ storage })
+  assert.deepEqual(reload.data.choices.map((g) => g.level).sort(), [4, 6])
+  assert.equal(reload.data.sound, true)
+  assert.equal(reload.data.recipes.length, 2)
+  assert.ok(reload.choose(0))
+  await reload.sync()
+  assert.equal(reload.offer(), undefined)
+  assert.equal(server.book.cards.length, 2)
+  assert.equal(server.book.stars[0], 2)
+  assert.equal(storage.getItem("moon-match.v7"), original)
+  const other = backend().open({ storage, did: "did:example:other" })
+  await other.sync()
+  assert.equal(other.offer(), undefined)
+  assert.equal(other.data.game.level, 0)
+  assert.equal(server.writes, 2)
+  change(guest, { game: B.start(8) })
+  assert.equal(other.offer(), undefined)
+  const updated = reload.offer()
+  assert.equal(updated.data.game.level, 8)
+  assert.equal(reload.claim(updated), true)
+  assert.equal(reload.offer(), undefined)
+  await reload.sync()
+  assert.ok(reload.data.choices.some((g) => g.level === 8))
+})
+
+test("无效响应、受限与配额失败不冒充新档，异常写回执重读核实不重复写", async () => {
+  const { server, open } = backend()
+  const device = open()
+  change(device, { stars: star(1) })
+  const original = server.fetchObject
+  for (const [status, version] of [[206, "1"], [200, "1e2"], [200, "0"], [200, "1.5"]]) {
+    server.fetchObject = async () => new Response("{}", { status, headers: { "x-bucky-version": version } })
+    await device.sync()
+    assert.match(device.status, /不兼容/)
+  }
+  server.fetchObject = async () => new Response("x".repeat(2097153), { headers: { "x-bucky-version": "3" } })
+  await device.sync()
+  assert.match(device.status, /过大/)
+  server.fetchObject = async () => { throw Object.assign(Error(), { status: 403, code: "no_such_key" }) }
+  await device.sync()
+  assert.match(device.status, /未获授权/)
+  assert.equal(server.writes, 0)
+  server.fetchObject = original
+  server.before = async () => { throw Object.assign(Error(), { status: 507, code: "quota_exceeded" }) }
+  await device.sync()
+  assert.match(device.status, /空间不足/)
+  server.before = null
+  const put = server.putBytes.bind(server)
+  server.putBytes = async (...args) => ({ ...await put(...args), obj_id: "" })
+  await device.sync()
+  assert.match(device.status, /待核实/)
+  assert.equal(device.progress.confirmed, 0)
+  await device.sync()
+  assert.equal(device.progress.confirmed, 1)
+  assert.equal(server.writes, 1)
+})
+
+test("切换账号停用旧会话后，迟到的读结果不能改动缓存或刷新页面", async () => {
+  const { open, remote } = backend()
+  const a = open()
+  change(a, { game: B.start(8) })
+  await a.sync()
+  const storage = memory()
+  let updates = 0, done
+  const response = await remote.read(scope)
+  const old = open({ storage, changed: () => updates++, remote: {
+    read: () => new Promise((resolve) => { done = resolve }),
+  } })
+  const task = old.sync()
+  old.dispose()
+  const before = updates
+  done(response)
+  await task
+  assert.equal(updates, before)
+  assert.equal(storage.getItem(localKey), null)
+  assert.equal(old.data.game.level, 0)
 })

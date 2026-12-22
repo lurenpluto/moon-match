@@ -83,10 +83,11 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const scope = Sync.scopeOf("example.test", "alice")
   const remote = Sync.bucket(alice, id, async () => {})
   const local = new Map()
-  const device = Sync.open({
-    zone: "example.test", user: "alice", remote,
+  const open = () => Sync.open({
+    zone: "example.test", user: "alice", did: "did:example:alice", remote,
     storage: { getItem: (k) => local.get(k) ?? null, setItem: (k, v) => local.set(k, v) },
   })
+  const device = open()
   assert.equal(await remote.read(scope), null)
   assert.equal(device.write({ ...device.data, game: Bakery.start(3) }), "")
   await device.sync()
@@ -145,6 +146,19 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   assert.equal((await receiver.list(false)).entries.length, 0)
   assert.equal((await sender.list(true)).entries.length, 0)
   assert.deepEqual((await remote.read(scope)).doc, merged.doc)
+  const [profile] = (await alice.listObjects(id, { prefix: key, limit: 1 })).items
+  assert.equal(profile.key, key)
+  assert.ok(profile.etag)
+  await alice.delete(id, key, { ifMatch: profile.etag })
+  const reopened = open()
+  await reopened.sync()
+  assert.equal(reopened.missing, true)
+  assert.equal(reopened.progress.version, merged.version)
+  assert.deepEqual(reopened.data.game, morning)
+  assert.equal(await remote.read(scope), null)
+  await reopened.sync(true)
+  assert.deepEqual((await remote.read(scope)).doc, merged.doc)
+  console.log("临时用户桶移除存档、重开暂停上传和确认恢复通过")
   console.log("定向寄送、第三人隔离、拒绝改写、重启收件、撤回和存档隔离通过")
   console.log("隔离 nfs_server + 本机 SDK · 仅测试服务使用临时 owner 会话")
   console.log("创建条件、版本冲突、跨账号拒绝、重启后读取和增量合并通过")

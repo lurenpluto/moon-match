@@ -17,12 +17,7 @@ const MoonMailbox = ((Sync, Post) => {
   function connect({ user, zone, client, bucket, check }) {
     const box = (name) => bucket.userBucketId(Sync.app, name, "postcards")
     const own = box(user)
-    async function request(operation) {
-      await check()
-      const value = await operation()
-      await check()
-      return value
-    }
+    const request = (operation) => Sync.authorized(check, operation)
     const grants = () => request(() => client.listGrants(own))
     async function read(from, key) {
       const response = await request(() => client.fetchObject(box(from), key))

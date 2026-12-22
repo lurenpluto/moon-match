@@ -2,53 +2,78 @@
 
 const Chef = (() => {
   const available = location.protocol === "https:" && !window.moonArt
-  let ready
+  let ready, verifying, current
   function system() {
     if (!available) throw Error("offline")
-    ready ??= import("./sdk/browser.mjs").then(async ({ buckyos }) => {
-      await buckyos.initBuckyOS(BakerySync.app)
-      return buckyos
-    }).catch(() => {
+    ready ??= BakerySync.bounded(import("./sdk/browser.mjs").then(async (sdk) => {
+      await sdk.buckyos.initBuckyOS(BakerySync.app)
+      return sdk
+    })).catch(() => {
       ready = null
       throw Error("network")
     })
     return ready
   }
-  async function account() {
-    if (!available) return null
-    const info = await (await system()).getAccountInfo()
-    return info?.user_id || null
+  async function confirmAnonymous(sdk) {
+    const response = await fetch("/sso_refresh", {
+      method: "POST", credentials: "include", cache: "no-store", redirect: "error",
+      signal: AbortSignal.timeout(8000),
+    })
+    if (response.status === 401) return null
+    if (response.status === 403) throw Error("limited")
+    if (!response.ok) throw Error("network")
+    const { identity } = await response.json()
+    if (identity?.kind === "anonymous") return null
+    if (!identity?.kind) throw Error("network")
+    if (identity.kind !== "account" || identity.restricted !== false) throw Error("limited")
+    sdk.logout(false)
+    const confirmed = await sdk.getCurrentIdentity()
+    if (confirmed?.kind === "anonymous") throw Error("network")
+    return confirmed
   }
-  async function connect() {
-    const user = await account()
-    if (!user) return null
-    const sdk = await system()
-    const zone = sdk.getZoneHostName()
-    if (!zone) throw Error("changed")
-    const { bucket } = await import("./sdk/browser.mjs")
-    const id = bucket.userBucketId(BakerySync.app, user, "saves")
+  async function identify(force) {
+    if (!navigator.onLine) throw Error("network")
+    const { buckyos: sdk, bucket } = await system()
+    if (force) sdk.logout(false)
+    let identity = await sdk.getCurrentIdentity()
+    if (identity?.kind === "anonymous") identity = await confirmAnonymous(sdk)
+    if (!identity) return null
+    if (identity.kind !== "account" || identity.restricted !== false) throw Error("limited")
+    const { user_id: user, zone_host: zone, did } = identity
+    if (![user, zone, did].every((s) => typeof s === "string" && s.trim()) || zone !== sdk.getZoneHostName()) throw Error("network")
+    if (current?.user === user && current.zone === zone && current.did === did) return current
     const client = sdk.getBucketClient()
-    async function check() {
-      const current = await account()
-      if (!current) throw Error("offline")
-      if (current !== user || sdk.getZoneHostName() !== zone) throw Error("changed")
+    const id = bucket.userBucketId(BakerySync.app, user, "saves")
+    async function check(renew = false) {
+      if (player !== current) throw Error("changed")
+      try {
+        await currentPlayer(renew)
+      } catch (e) {
+        if (e.message !== "limited") throw e
+      }
+      if (player !== current) {
+        player.onChange?.()
+        throw Error("changed")
+      }
     }
-    const remote = BakerySync.bucket(client, id, check)
-    const mail = MoonMailbox.connect({ user, zone, client, bucket, check })
-    return { user, zone, remote, mail }
+    const player = {
+      user, zone, did, check,
+      remote: BakerySync.bucket(client, id, check),
+      mail: MoonMailbox.connect({ user, zone, client, bucket, check }),
+      get active() { return player === current },
+    }
+    return player
   }
-  async function currentPlayer() {
-    let timer
-    try {
-      return await Promise.race([
-        connect(),
-        new Promise((resolve) => { timer = setTimeout(() => resolve(null), 3000) }),
-      ])
-    } catch {
-      return null
-    } finally {
-      clearTimeout(timer)
-    }
+  function currentPlayer(force = false) {
+    if (!available) return Promise.resolve(null)
+    verifying ??= BakerySync.bounded(identify(force)).then((profile) => {
+      current = profile
+      return profile
+    }).catch((e) => {
+      if (e.message === "limited") current = null
+      throw e
+    }).finally(() => { verifying = null })
+    return verifying
   }
   const format = {
     type: "json_schema",
@@ -68,13 +93,9 @@ const Chef = (() => {
     },
   }
   async function request(prompt, schema, signal, owner, onRequest) {
-    const sdk = await system()
-    const id = await account()
-    if (!id && !owner) throw Error("login")
-    if (!id || id !== owner) throw Error("changed")
+    if (!owner) throw Error("login")
+    const { buckyos: sdk } = await system()
     signal.throwIfAborted()
-    const client = sdk.getAiccClient()
-    onRequest()
     const params = {
       logical_model: "llm.chat",
       requirements: { json_schema: true },
@@ -85,22 +106,22 @@ const Chef = (() => {
       messages: [{ role: "user", content: [{ type: "text", text: prompt }] }],
       response_format: schema,
     }
-    let result
-    if (schema === format) result = await client.helperLlmChat(params)
-    else {
+    const result = await BakerySync.authorized(owner.check, async () => {
+      signal.throwIfAborted()
+      const client = sdk.getAiccClient()
+      onRequest()
+      if (schema === format) return client.helperLlmChat(params)
       const handle = client.helperLlmChatWithHandle(params)
       const stop = () => handle.cancel().catch(() => {})
       signal.addEventListener("abort", stop, { once: true })
       try {
-        result = await handle.result
+        return await handle.result
       } finally {
         signal.removeEventListener("abort", stop)
       }
-    }
+    })
     signal.throwIfAborted()
     if (result.status !== "succeeded") throw Object.assign(Error("unavailable"), { code: result.error?.code })
-    if (await account() !== owner) throw Error("changed")
-    signal.throwIfAborted()
     try {
       return JSON.parse(
         result.message.content.filter((it) => it.type === "text").map((it) => it.text).join(""),
@@ -150,7 +171,10 @@ const Chef = (() => {
     if (signal.aborted) return ["等待超时", "等待超时。已发出的模型请求仍可能计入用量。"]
     if (practice && e.message === "login") return ["等待登录", "登录后可以请店长选题，也可以直接练本地题。"]
     if (e.message === "login") return ["等待登录", "登录后可以带回这盘棋和灵感，回来再点单。"]
-    if (e.message === "changed" || ["invalid_token", "session_expired", "unauthorized"].includes(e.code)) return ["账号变化", "登录状态已变化，请刷新后用当前账号点单。"]
+    if (e.message === "changed") return ["账号变化", "登录状态已变化，请用当前账号点单。"]
+    if (e.status === 401 || ["invalid_token", "session_expired", "unauthorized"].includes(e.code)) {
+      return ["重新确认", "登录状态已变化，已重新核对账号。请再点一次。"]
+    }
     if (["quota_exhausted", "credit_insufficient", "quota_unavailable"].includes(e.code)) {
       return ["额度不可用", practice ? "AI 额度不足或暂不可用，可以先练本地题。" : "AI 额度不足或暂不可用，原配方已保留。"]
     }
@@ -160,5 +184,5 @@ const Chef = (() => {
     if (e.message === "invalid") return ["配方格式错误", "没收到可玩的配方，原配方已保留。"]
     return ["服务不可用", "店长暂时无法接单，请检查 BuckyOS 连接和模型额度。仍可使用本地配方。"]
   }
-  return { available, currentPlayer, failure, generate, exercise, login: async () => (await system()).login() }
+  return { available, currentPlayer, failure, generate, exercise, login: async () => (await system()).buckyos.login() }
 })()

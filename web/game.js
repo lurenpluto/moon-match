@@ -6,7 +6,8 @@ const Game = (() => {
   const reduced = matchMedia("(prefers-reduced-motion:reduce)")
   const loginKey = "moon-match.return.v2"
   let g, board, busy = false, selected = -1, tool = "", pointer, hintTimer, tipTimer, aiRun, hint
-  let owner, mail, store, best, customRecipes, cards, sound, audio, lastOrder, lessons, seen, queue = []
+  let store, best, customRecipes, cards, sound, audio, lastOrder, lessons, seen, queue = []
+  let player, authState, refreshing, checkReturn = false
   const practiceKey = "moon-match.practice-return.v1"
   const history = []
   let drill, lastPractice
@@ -985,7 +986,7 @@ const Game = (() => {
       await animateTurn(result, action, previousOven)
     } finally {
       busy = false
-      store.retry()
+      retrySync()
       bar()
       if (drill) {
         if (drill.solved || drill.path.length === drill.card.limit) practiceResult()
@@ -1311,7 +1312,7 @@ const Game = (() => {
   })
   sheet.addEventListener("close", () => {
     if (sheet.open) return
-    store.retry()
+    retrySync()
     if (!finished()) {
       tip()
       later()
@@ -1363,32 +1364,91 @@ const Game = (() => {
       group(...(final && win ? [replay, next] : [btn("选关", selectLevel), replay, next])),
     ], "result")
   }
-  function syncBar() {
+  function summary(data) {
+    return data.stars.filter(Boolean).length + " 关 · " + data.recipes.length + " 份配方 · " + data.cards.length + " 道收藏"
+  }
+  function claimPanel(candidate) {
+    const account = store.data
+    const source = candidate.data
+    const target = player.user + " @ " + player.zone
+    const note = el("p", "note", "合并星级、教学和收藏，保留账号设置。若两边都有棋局，可再选一盘。原记录仍保存在本机。")
+    open("带入" + candidate.label + "进度？", [
+      el("strong", "", target), el("p", "", "账号已有 " + summary(account)),
+      el("strong", "", candidate.label), el("p", "", summary(source)),
+      ticket(source.game), note,
+      group(btn("用账号进度", () => welcome()), btn("确认合并", () => {
+        if (!store.claim(candidate)) {
+          note.textContent = "记录已变化或无法保存，请回到选关页重新检查。"
+          return
+        }
+        history.length = 0
+        welcome()
+      }, "action")),
+    ], "handoff")
+  }
+  function restorePanel() {
+    open("从本机恢复存档？", [
+      el("strong", "", player.user + " @ " + player.zone),
+      ticket(store.data.game), el("p", "", summary(store.data)),
+      el("p", "note", "这个账号原有的 Zone 存档已找不到。继续会重新检查，只在仍然缺档时上传本机记录。如果你主动删过档，请先取消。"),
+      group(btn("取消", selectLevel), btn("确认恢复", () => {
+        selectLevel()
+        store.sync(true)
+      }, "action")),
+    ], "handoff")
+  }
+  function connectionLabel() {
+    return {
+      pending: "正在连接烘焙坊 · 暂存访客区",
+      network: player ? "正在等待重连 · 进度留在本机" : "身份待确认 · 暂存访客区",
+      limited: "当前身份受限 · 仅存访客区",
+      waiting: "已找到账号 · 返回烤盘后接续",
+    }[authState]
+  }
+  function syncBar(post = false) {
     const bar = el("div", "sync-bar")
-    const label = el("span", "sync-status", store.status)
-    label.setAttribute("role", "status")
     const account = el("div")
-    if (owner) account.append(el("strong", "", owner))
+    if (player) account.append(el("strong", "", player.user + " @ " + player.zone))
+    const label = el("span", "sync-status", connectionLabel() || store.status)
+    label.setAttribute("role", "status")
     account.append(label)
     bar.append(account)
-    if (owner) {
-      bar.append(btn("立即同步", () => store.sync()))
+    if (player) {
+      const { version, revision, confirmed } = store.progress
+      const detail = "本机修改 " + revision + " 次" + (revision > confirmed ? " · 待上传" : "") + (version ? " · 上次确认 v" + version : "")
+      account.append(el("small", "", detail))
+      bar.append(btn("立即同步", () => refresh()))
+      if (store.missing) bar.append(btn("用本机恢复", restorePanel))
+      const candidate = store.offer()
+      if (candidate) bar.append(btn("带入" + candidate.label + "进度", () => claimPanel(candidate)))
     } else if (Chef.available) {
-      bar.append(btn("登录同步", async () => {
-        try { await Chef.login() } catch { label.textContent = "暂时无法登录，访客进度留在本机" }
-      }))
+      if (authState === "guest") {
+        bar.append(btn(post ? "登录后收发来信" : "登录同步", async () => {
+          try { await Chef.login() } catch { label.textContent = "暂时无法登录，访客进度留在本机" }
+        }))
+      }
+      if (authState !== "pending") bar.append(btn("重新确认", recheck))
     }
     return bar
   }
+  function updateSyncBar() {
+    if (sheet.open) $(".sync-bar")?.replaceWith(syncBar(sheet.dataset.kind === "postHome"))
+  }
   function safeToSync() {
     return !g || !busy && !drill && !aiRun && !pointer && !tool && selected < 0 &&
-      (!sheet.open || ["levels", "resume", "result", "journey"].includes(sheet.dataset.kind))
+      (!sheet.open || ["levels", "resume", "result", "journey"].includes(sheet.dataset.kind) ||
+        !player && ["postHome", "recipes", "practice"].includes(sheet.dataset.kind))
   }
   function synced(updated) {
     if (!g) return
+    if (player && !player.active) return leaveAccount()
     if (store.warning) warn(store.warning)
-    const label = $(".sync-status")
-    if (label) label.textContent = store.status
+    updateSyncBar()
+    if (checkReturn && store.ready && safeToSync()) {
+      checkReturn = false
+      welcome(true)
+      return
+    }
     if (!updated) return
     const data = store.data
     const levelsOpen = sheet.open && sheet.dataset.kind === "levels"
@@ -1620,7 +1680,7 @@ const Game = (() => {
         for (const c of controls) c.disabled = true
         stop.hidden = false
         card = await askChef(invite, msg, receipt, true,
-          (signal, count) => Chef.exercise(opts.text, pool, filter, signal, owner, count))
+          (signal, count) => Chef.exercise(opts.text, pool, filter, signal, player, count))
         stop.hidden = true
         for (const c of controls) c.disabled = false
         if (!card) {
@@ -1695,7 +1755,7 @@ const Game = (() => {
     sound = old
     volume()
     display(home)
-    store.retry()
+    retrySync()
     if (finished()) settle(false)
   }
   function practiceInfo() {
@@ -1745,11 +1805,15 @@ const Game = (() => {
   }
   async function askChef(button, msg, receipt, practice, request) {
     if (aiRun || button.disabled) return
+    delete msg.dataset.login
+    if ((!player && authState !== "guest") || !navigator.onLine) {
+      msg.textContent = navigator.onLine ? connectionLabel() || "正在连接烘焙坊，请稍后再试。" : "网络断开了，仍可使用本地配方和练习。"
+      return
+    }
     const task = new AbortController()
     const started = performance.now()
     let requests = 0, status = practice ? "练习单已通过验证" : "配方已送达"
     receipt.hidden = true
-    delete msg.dataset.login
     aiRun = task
     button.disabled = true
     msg.textContent = practice ? "正在请奶油店长挑选练习单…" : "正在请奶油店长试配…"
@@ -1826,7 +1890,7 @@ const Game = (() => {
         return
       }
       const result = await askChef(useAI, msg, receipt, false,
-        (signal, count) => Chef.generate(text, signal, owner, count))
+        (signal, count) => Chef.generate(text, signal, player, count))
       if (result) {
         const box = el("div", "recipe")
         box.append(
@@ -1898,7 +1962,7 @@ const Game = (() => {
       if (!raw) return
       sessionStorage.removeItem(loginKey)
       const p = JSON.parse(raw)
-      if (owner && Number.isFinite(p.time) && p.time <= Date.now() && Date.now() - p.time < 15 * 60000 &&
+      if (player && Number.isFinite(p.time) && p.time <= Date.now() && Date.now() - p.time < 15 * 60000 &&
         typeof p.draft === "string" && p.draft.length <= 100 && BakerySave.validGame(p.game) &&
         p.game.status === "playing") return p
     } catch {}
@@ -1930,7 +1994,7 @@ const Game = (() => {
     if (g.status === "lost") return settle(false)
     if (!inProgress(g)) return
     open("这一炉还热着", [
-      ticket(g), ...(owner ? [syncBar()] : []),
+      ticket(g), ...(Chef.available ? [syncBar()] : []),
       el("p", "welcome", g.jam.length ? "果酱还在，下一手有机会烤出夹心包。" : "食材都留在原位，接着完成这份订单吧。"),
       group(btn("看旅程", () => journey()), btn("重新开炉", restart), btn("接着烤", close, "action")),
     ], "resume")
@@ -1947,23 +2011,25 @@ const Game = (() => {
   function restoredGame({ game }) {
     return game.status === "won" ? B.start(game.level, game.slow, game.recipe) : game
   }
-  function welcome() {
+  function welcome(recovered = false, reopen) {
     const data = store.data
     preferences(data)
     display(restoredGame(data))
     if (data.choices.length > 1) return chooseRun(data)
     if (store.warning) warn(store.warning)
     let draft
+    checkReturn = !!player && !store.ready
     try {
-      const raw = sessionStorage.getItem(practiceKey)
+      const raw = store.ready && sessionStorage.getItem(practiceKey)
       if (raw) {
         sessionStorage.removeItem(practiceKey)
         const d = JSON.parse(raw)
-        if (owner && typeof d?.text === "string" && d.text.length <= 100 && Number.isFinite(d.time) &&
+        if (player && typeof d?.text === "string" && d.text.length <= 100 && Number.isFinite(d.time) &&
           d.time <= Date.now() && Date.now() - d.time < 900000) draft = d
       }
     } catch {}
-    const pending = pendingGuest()
+    const pending = store.ready && pendingGuest()
+    const candidate = recovered && store.offer()
     if (pending) {
       open("登录成功 · 欢迎回来", [
         ticket(pending.game),
@@ -1979,45 +2045,106 @@ const Game = (() => {
           cook(pending.draft)
         }, "action")),
       ], "handoff")
-    } else if (store.legacy) {
-      open("找到首版的烘焙记录", [
-        el("p", "", "这台设备留有 0.1.0 的星级和配方。要带到当前账号吗？原记录会保留。"),
-        group(btn("全新开始", () => {
-          save()
-          sheet.close()
-        }), btn("带回记录", () => {
-          const old = store.legacy
-          best = best.map((n, i) => Math.max(n, old.stars[i]))
-          if (old.custom && !customRecipes.some((r) => BakerySync.equal(r, old.custom))) customRecipes.push(old.custom)
-          if (!data.choices.length) {
-            display(old.game)
-            sound = old.sound
-            volume()
-          } else sheet.close()
-          save()
-        }, "action")),
-      ], "handoff")
     } else if (draft) practiceDesk(draft)
+    else if (reopen) reopen()
+    else if (candidate) claimPanel(candidate)
     else if (inProgress(g)) resume()
     else if (!store.warning && (data.game.status === "won" || g.level === 0)) journey()
   }
+  function openActivity() {
+    if (!sheet.open) return
+    const kind = sheet.dataset.kind
+    if (kind === "postHome") return office.home
+    if (kind === "recipes") {
+      const text = $("#content textarea").value
+      return () => cook(text)
+    }
+    if (kind === "practice") {
+      const draft = { text: $("#content textarea").value }
+      for (const field of content.querySelectorAll("select")) draft[field.name] = field.value
+      return () => practiceDesk(draft)
+    }
+  }
+  async function identify(force = false) {
+    try {
+      const account = await Chef.currentPlayer(force)
+      return account ? { kind: "account", account } : { kind: "guest" }
+    } catch (error) {
+      return { kind: error.message === "limited" ? "limited" : "network" }
+    }
+  }
+  const waitFor = (ms) => new Promise((resolve) => setTimeout(() => resolve({ kind: "pending" }), ms))
+  function leaveAccount() {
+    if (document.body.hidden) return
+    store.dispose()
+    aiRun?.abort()
+    document.body.hidden = true
+    location.reload()
+  }
+  async function applyIdentity({ kind, account }) {
+    authState = kind
+    if (player) {
+      if (kind === "network" && player.active) return updateSyncBar()
+      if (player !== account || !player.active) return leaveAccount()
+      return store.sync()
+    }
+    if (store && !account) return updateSyncBar()
+    const initial = !store
+    if (!initial && !safeToSync()) {
+      authState = "waiting"
+      return updateSyncBar()
+    }
+    let storage
+    try { storage = localStorage } catch {}
+    const next = BakerySync.open({
+      ...account, storage, safe: safeToSync,
+      changed: (updated) => { if (store === next) synced(updated) },
+    })
+    if (account) {
+      const first = next.sync()
+      if (initial) await Promise.race([first, waitFor(1500)])
+      else await first
+      if (!account.active) {
+        next.dispose()
+        return applyIdentity({ kind: "network" })
+      }
+    }
+    if (!initial && !safeToSync()) {
+      next.dispose()
+      authState = "waiting"
+      return updateSyncBar()
+    }
+    const levelsOpen = sheet.open && sheet.dataset.kind === "levels"
+    const reopen = openActivity()
+    store?.dispose()
+    store = next
+    player = account
+    if (player) player.onChange = leaveAccount
+    history.length = queue.length = 0
+    lastPractice = lastOrder = null
+    warn("")
+    if (!initial) {
+      welcome(true, reopen)
+      if (levelsOpen && sheet.dataset.kind !== "handoff") selectLevel()
+    }
+  }
+  function recheck() {
+    return refresh(true)
+  }
+  function refresh(force = false) {
+    if (document.hidden || refreshing) return refreshing
+    refreshing = identify(force).then(applyIdentity).finally(() => { refreshing = null })
+    return refreshing
+  }
+  function retrySync() {
+    store.retry()
+    if (authState === "waiting" && safeToSync()) refresh()
+  }
   async function boot() {
     try {
-      const [account] = await Promise.all([Chef.currentPlayer(), Art.load()])
-      owner = account?.user
-      mail = account?.mail
-      let storage
-      try { storage = localStorage } catch {}
-      store = BakerySync.open({ ...account, storage, safe: safeToSync, changed: synced })
-      if (owner) {
-        await Promise.race([store.sync(), new Promise((resolve) => setTimeout(resolve, 1500))])
-        const refresh = () => { if (!document.hidden) store.sync() }
-        window.addEventListener("online", refresh)
-        window.addEventListener("focus", refresh)
-        window.addEventListener("pagehide", () => store.flush())
-        document.addEventListener("visibilitychange", () => document.hidden ? store.flush() : refresh())
-        setInterval(refresh, 45000)
-      }
+      const login = identify()
+      const [first] = await Promise.all([Promise.race([login, waitFor(3000)]), Art.load()])
+      await applyIdentity(first)
       $("#pin span").append(icon(6))
       $("#fold span").append(icon(8))
       $("#bun").append(icon(10))
@@ -2025,6 +2152,19 @@ const Game = (() => {
       $("#loading").hidden = true
       $("header").inert = false
       $("#game").inert = false
+      if (Chef.available) {
+        if (first.kind === "pending") refreshing = login.then(applyIdentity).finally(() => { refreshing = null })
+        window.addEventListener("online", recheck)
+        window.addEventListener("focus", recheck)
+        window.addEventListener("pageshow", (event) => { if (event.persisted) recheck() })
+        window.addEventListener("pagehide", () => store.flush())
+        document.addEventListener("visibilitychange", () => document.hidden ? store.flush() : recheck())
+        window.addEventListener("offline", () => {
+          authState = "network"
+          updateSyncBar()
+        })
+        setInterval(refresh, 45000)
+      }
     } catch (e) {
       console.error(e)
       $("#loading").replaceChildren(
@@ -2034,7 +2174,7 @@ const Game = (() => {
     }
   }
   const office = MoonOffice({
-    el, btn, group, open, memo, scene, mail: () => mail, album: () => cards, keep: collect,
+    el, btn, group, open, memo, scene, mail: () => player?.mail, syncBar, album: () => cards, keep: collect,
     start: startPractice, practice: () => practiceDesk(), levels: selectLevel,
   })
   boot()

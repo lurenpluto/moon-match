@@ -831,6 +831,7 @@ async function mobile() {
     const [from, to] = await Promise.all([center(a), center(b)])
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] })
     await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [to] })
+    await p.waitForTimeout(100)
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
     await ready(p)
   }
@@ -1204,6 +1205,11 @@ async function postcards() {
   await b.close()
   console.log("离线原图导出、跨浏览器导入验解、收藏、实走通关和原局恢复通过")
 }
+const expires = Math.floor(Date.now() / 1000) + 900
+function browserSession(user) {
+  const data = { sub: user, exp: expires, appid: "moon-match.lurenpluto.bns.did" }
+  return "test-session." + Buffer.from(JSON.stringify(data)).toString("base64url") + ".fixture"
+}
 function testBucket() {
   const docs = new Map()
   return async function serve(route, user) {
@@ -1213,7 +1219,7 @@ function testBucket() {
     const path = new URL(req.url()).pathname
     if (path !== "/bucket/v1/" + id + "/" + key) errors.push("unexpected save path " + path)
     const headers = req.headers()
-    if (headers.authorization !== "Bearer test-session") errors.push("missing bucket session")
+    if (headers.authorization !== "Bearer " + browserSession(user)) errors.push("missing bucket session")
     const head = docs.get(id)
     if (req.method() === "GET") {
       if (!head) return route.fulfill({ status: 404, json: { error: "no_such_key" } })
@@ -1226,7 +1232,7 @@ function testBucket() {
     const version = (head?.version ?? 0) + 1
     if (req.postData().includes("test-session")) errors.push("session copied into save")
     docs.set(id, { version, doc: req.postDataJSON() })
-    return route.fulfill({ json: { version, bucket_id: id, key } })
+    return route.fulfill({ json: { version, bucket_id: id, key, obj_id: "test-object-" + version } })
   }
 }
 async function onlinePost() {
@@ -1245,11 +1251,11 @@ async function onlinePost() {
         let postData = request.postDataBuffer()
         if (rpc) {
           const body = request.postDataJSON()
-          assert.equal(body.sys[1], "test-session")
+          assert.equal(body.sys[1], browserSession(user))
           body.sys[1] = token
           postData = Buffer.from(JSON.stringify(body))
         } else {
-          assert.equal(headers.authorization, "Bearer test-session")
+          assert.equal(headers.authorization, "Bearer " + browserSession(user))
           headers.authorization = "Bearer " + token
         }
         delete headers["content-length"]
@@ -1301,27 +1307,253 @@ async function onlinePost() {
   })
   console.log("真实 WebSDK 与隔离存储服务，三账号寄信、收件、隔离、撤回与保留收藏通过")
 }
-async function zonePage(width, user, handle) {
+async function zonePage(width, user, handle, session, desktop = false) {
   const site = "https://moon-match.zone.test"
   const p = await page(width, 850)
   await p.route("**/*", async (route) => {
     const url = new URL(route.request().url())
+    if (desktop && url.href === "https://zone.test/") return route.fulfill({
+      contentType: "text/html",
+      body: '<iframe name="game" style="border:0;position:fixed;inset:0;width:100%;height:100%" src="' + site + '/sso_callback"></iframe>',
+    })
     if (url.origin !== site) {
       errors.push(url.origin)
       return route.abort()
     }
+    if (desktop && url.pathname === "/sso_callback") return route.fulfill({
+      contentType: "text/html",
+      headers: { "set-cookie": "fixture=ready; HttpOnly; Secure; Path=/; SameSite=Lax" },
+      body: '<script>location.replace("/index.html")</script>',
+    })
     if (url.pathname.startsWith("/bucket/v1/") || url.pathname.startsWith("/kapi/")) return handle(route)
     if (url.pathname === "/1.0/identifiers/self") return route.fulfill({ json: { hostname: "zone.test" } })
-    if (url.pathname === "/sso_refresh") return route.fulfill({ json: {
-      session_token: "test-session",
-      identity: { kind: "account", user_id: user, user_type: "user",
-        did: "did:example:" + user, zone_host: "zone.test", restricted: false },
-    } })
+    if (url.pathname === "/sso_refresh" && session) return session(route)
+    if (url.pathname === "/sso_refresh") return route.fulfill({ json: signedIn(user) })
     const file = resolve("web", "." + url.pathname)
     return route.fulfill({ path: file, contentType: file.endsWith(".mjs") || file.endsWith(".js") ? "text/javascript" : undefined })
   })
+  if (desktop) {
+    await p.goto("https://zone.test/")
+    return p.frame("game")
+  }
   await load(p, site + "/index.html")
   return p
+}
+function signedIn(user) {
+  return {
+    session_token: browserSession(user),
+    identity: { kind: "account", user_id: user, user_type: "user", did: "did:example:" + user,
+      zone_host: "zone.test", restricted: false },
+  }
+}
+async function desktopSession() {
+  const user = "tester", serve = testBucket()
+  let refreshes = 0, reads = 0, writes = 0, letters = 0, orders = 0, rejectRead = false
+  const p = await zonePage(390, user, async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path.startsWith("/bucket/v1/")) {
+      if (request.method() === "GET") {
+        reads++
+        if (rejectRead) {
+          rejectRead = false
+          return route.fulfill({ status: 401, json: { error: "invalid_token" } })
+        }
+      } else writes++
+      return serve(route, user)
+    }
+    const { sys, method } = request.postDataJSON()
+    assert.equal(sys[1], browserSession(user))
+    if (method === "bucket.list") {
+      letters++
+      return route.fulfill({ json: { sys: [sys[0]], result: [] } })
+    }
+    assert.equal(path, "/kapi/aicc/")
+    orders++
+    const text = JSON.stringify({ name: "星光牛奶", flavor: 0, effect: "twins" })
+    const result = { status: "succeeded", message: { role: "assistant", content: [{ type: "text", text }] } }
+    return route.fulfill({ json: { sys: [sys[0]], result } })
+  }, async (route) => {
+    refreshes++
+    assert.match(await route.request().headerValue("cookie"), /fixture=ready/)
+    return route.fulfill({ json: signedIn(user) })
+  }, true)
+  const tab = p.page()
+  await p.locator("#loading[hidden]").waitFor({ state: "attached" })
+  await p.click("#close")
+  const click = (label) => p.getByText(label, { exact: true }).click()
+  assert.deepEqual([refreshes, reads], [1, 1])
+  await p.click("#sound")
+  await p.click("#levels")
+  await click("立即同步")
+  await p.getByText("已同步到此 Zone", { exact: true }).waitFor()
+  assert.equal(writes, 1)
+  await p.click(".post-link")
+  await click("收件箱")
+  await p.getByText(/今天还没有来信/).waitFor()
+  await p.click("#close")
+  await p.click("#cook")
+  await p.fill("textarea", "月光下的鲜牛奶")
+  await click("请 AI 设计")
+  await p.getByText("收进配方册并使用", { exact: true }).waitFor()
+  assert.deepEqual([refreshes, letters, orders], [1, 1, 1])
+  await p.click("#close")
+  await p.click("#levels")
+  rejectRead = true
+  const previous = reads
+  await Promise.all([
+    tab.waitForResponse((res) => res.url().endsWith("profile.json") && res.status() === 200),
+    click("立即同步"),
+  ])
+  await p.getByText("已同步到此 Zone", { exact: true }).waitFor()
+  assert.deepEqual([refreshes, reads, writes, orders], [2, previous + 2, 1, 1])
+  await tab.context().setOffline(true)
+  await p.locator(".sync-status").filter({ hasText: "等待重连" }).waitFor()
+  await p.click("#close")
+  await p.click(pos(31))
+  await p.click(pos(24))
+  await ready(p)
+  const saved = await state(p)
+  await p.click("#levels")
+  assert.equal(await p.getByText("登录同步").count(), 0)
+  assert.equal(writes, 1)
+  await tab.context().setOffline(false)
+  await p.getByText("已同步到此 Zone", { exact: true }).waitFor()
+  assert.equal(writes, 2)
+  const beforeReload = refreshes
+  await tab.reload()
+  const resumed = tab.frame("game")
+  await resumed.getByText("接着烤", { exact: true }).waitFor()
+  assert.deepEqual(await state(resumed), saved)
+  await shot(tab, "session-desktop-frame")
+  assert.equal(refreshes, beforeReload + 1)
+  await tab.close()
+  console.log("桌面应用会话一次确认，存档、信箱和 AI 共用，失效后重读、断网继续和重开接续通过")
+}
+async function lateSession() {
+  for (const kind of ["postHome", "recipes", "practice"]) {
+    const user = "tester", serve = testBucket()
+    let release, refreshes = 0
+    const waiting = new Promise((resolve) => { release = resolve })
+    const p = await zonePage(390, user, (route) => serve(route, user), async (route) => {
+      refreshes++
+      await waiting
+      return route.fulfill({ json: signedIn(user) })
+    })
+    if (kind === "recipes") await p.click("#cook")
+    else {
+      await p.click("#levels")
+      await p.click(kind === "postHome" ? ".post-link" : "#practice")
+    }
+    if (kind === "postHome") {
+      await p.getByText(/正在连接烘焙坊/).waitFor()
+      assert.equal(await p.getByText("登录后收发来信").count(), 0)
+    } else {
+      await p.fill("textarea", "等牛奶慢慢煮热")
+      if (kind === "practice") await p.selectOption('[name="size"]', "9")
+      await p.getByText(kind === "recipes" ? "请 AI 设计" : "请店长出题", { exact: true }).click()
+      await p.getByText(/正在连接烘焙坊/).waitFor()
+      assert.equal(await p.getByText(/^登录/).count(), 0)
+    }
+    release()
+    if (kind === "postHome") {
+      await p.getByText("收件箱", { exact: true }).waitFor()
+      await shot(p, "post-desktop-session")
+    } else {
+      await p.getByText(/正在连接烘焙坊/).waitFor({ state: "hidden" })
+      assert.equal(await p.inputValue("textarea"), "等牛奶慢慢煮热")
+      if (kind === "practice") assert.equal(await p.inputValue('[name="size"]'), "9")
+    }
+    assert.equal(refreshes, 1)
+    await p.close()
+  }
+  console.log("慢登录时邮局自动接通信箱，配方和练习单保留输入，不弹二次登录、不自行点单")
+}
+async function loginRecovery() {
+  let release
+  const delayed = new Promise((resolve) => { release = resolve })
+  let serve = testBucket(), user = "late", mode = "late"
+  const requests = []
+  const p = await zonePage(390, "", async (route) => {
+    requests.push(route.request().method() + " " + user)
+    return serve(route, user)
+  }, async (route) => {
+    if (mode === "late") await delayed
+    if (mode === "offline") return route.fulfill({ json: {} })
+    if (mode === "guest") return route.fulfill({ status: 401, json: {} })
+    const payload = signedIn(user)
+    payload.identity.restricted = mode === "limited"
+    return route.fulfill({ json: payload })
+  })
+  const click = (text) => p.getByText(text, { exact: true }).click()
+  const status = (text) => p.locator(".sync-status").filter({ hasText: text }).waitFor()
+  const writes = () => requests.filter((v) => v.startsWith("PUT"))
+  await p.click(pos(31))
+  await p.click(pos(24))
+  await ready(p)
+  const game = await state(p)
+  const original = await p.evaluate(() => localStorage.getItem("moon-match.v7"))
+  await p.click("#levels")
+  await status("正在连接烘焙坊")
+  assert.deepEqual(requests, [])
+  mode = "normal"
+  release()
+  await p.getByText("带入本机访客进度？", { exact: true }).waitFor()
+  assert.deepEqual(requests, ["GET late"])
+  assert.equal((await state(p)).used, 0)
+  await shot(p, "zone-claim")
+  await click("确认合并")
+  await status("已同步到此 Zone")
+  assert.deepEqual(await state(p), game)
+  assert.deepEqual(writes(), ["PUT late"])
+  assert.equal(await p.evaluate(() => localStorage.getItem("moon-match.v7")), original)
+  await p.reload()
+  await ready(p)
+  await status("已同步到此 Zone")
+  assert.equal(await p.getByText(/带入本机访客/).count(), 0)
+  serve = testBucket()
+  await p.reload()
+  await ready(p)
+  await status("缺失")
+  assert.deepEqual(await state(p), game)
+  await shot(p, "zone-missing")
+  await click("用本机恢复")
+  await p.locator("#sheet").getByText("取消", { exact: true }).click()
+  assert.deepEqual(writes(), ["PUT late"])
+  await click("用本机恢复")
+  await click("确认恢复")
+  await status("已同步到此 Zone")
+  assert.deepEqual(writes(), ["PUT late", "PUT late"])
+  user = "other"
+  await Promise.all([p.waitForEvent("load"), p.evaluate(() => window.dispatchEvent(new Event("focus")))])
+  await ready(p)
+  assert.equal((await state(p)).used, 0)
+  await p.click("#close")
+  await p.click("#levels")
+  await p.locator(".sync-bar strong").filter({ hasText: "other" }).waitFor()
+  assert.equal(await p.getByText(/带入本机访客/).count(), 0)
+  const before = requests.length
+  for (const [state, label] of [["limited", "身份受限"], ["guest", "访客 · 仅存本机"], ["offline", "身份待确认"]]) {
+    mode = state
+    await p.reload()
+    await ready(p)
+    await status(label)
+    assert.equal(requests.length, before)
+  }
+  mode = "limited"
+  await click("重新确认")
+  await status("身份受限")
+  assert.equal(requests.length, before)
+  mode = "normal"
+  user = "late"
+  await p.evaluate(() => window.dispatchEvent(new Event("online")))
+  await status("已同步到此 Zone")
+  assert.equal(requests.at(-1), "GET late")
+  assert.deepEqual(await state(p), game)
+  assert.equal(writes().length, 2)
+  assert.equal(await p.evaluate(() => JSON.stringify(localStorage).includes("test-session")), false)
+  await p.close()
+  console.log("慢登录、访客确认、账号切换、缺档保护和恢复、受限身份、重试及重新联网通过")
 }
 async function syncGame() {
   const serve = testBucket()
@@ -1398,24 +1630,12 @@ async function ai() {
     if (u.pathname === "/1.0/identifiers/self") return route.fulfill({ json: { hostname: "zone.test" } })
     if (u.pathname === "/sso_refresh") {
       if (!signed) return route.fulfill({ status: 401, json: {} })
-      return route.fulfill({
-        json: {
-          session_token: "test-session",
-          identity: {
-            kind: "account",
-            user_id: user,
-            user_type: "user",
-            did: "did:example:" + user,
-            zone_host: "zone.test",
-            restricted: false,
-          },
-        },
-      })
+      return route.fulfill({ json: signedIn(user) })
     }
     if (u.pathname.startsWith("/bucket/v1/")) return serve(route, signed ? user : null)
     if (u.pathname === "/kapi/aicc/") {
       const { params, sys } = route.request().postDataJSON()
-      if (sys[1] !== "test-session") errors.push("missing session")
+      if (sys[1] !== browserSession(user)) errors.push("missing session")
       if (params.method === "helper.llm_chat") {
         if (params.idempotency_key !== calls.at(-1).idempotency_key) errors.push("wrong cancellation key")
         return route.fulfill({ json: { sys: [sys[0]], result: { state: "running", task_id: "mock-order" } } })
@@ -1654,6 +1874,9 @@ try {
   await postcards()
   await onlinePost()
   await syncGame()
+  await loginRecovery()
+  await desktopSession()
+  await lateSession()
   await ai()
   assert.deepEqual(errors, [])
   console.log("浏览器验收通过")

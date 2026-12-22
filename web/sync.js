@@ -101,38 +101,65 @@ const BakerySync = ((B, Save, Practice) => {
     if (new TextEncoder().encode(raw).length > maxBytes) throw Error("size")
     return raw
   }
+  async function readBody(response) {
+    if (Number(response.headers.get("content-length")) > maxBytes) throw Error("size")
+    const reader = response.body?.getReader()
+    if (!reader) throw Error("invalid")
+    const decoder = new TextDecoder("utf-8", { fatal: true })
+    let bytes = 0, raw = ""
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) return raw + decoder.decode()
+      bytes += value.byteLength
+      if (bytes > maxBytes) {
+        await reader.cancel()
+        throw Error("size")
+      }
+      raw += decoder.decode(value, { stream: true })
+    }
+  }
+  async function authorized(check, operation, retryRead = false) {
+    await check()
+    let result
+    try {
+      result = await operation()
+    } catch (e) {
+      if (e.status !== 401 && !["invalid_token", "session_expired", "unauthorized"].includes(e.code)) throw e
+      await check(true)
+      if (!retryRead) throw e
+      result = await operation()
+    }
+    await check()
+    return result
+  }
   function bucket(client, id, check) {
+    async function read(scope) {
+      let response
+      try {
+        response = await client.fetchObject(id, key)
+      } catch (e) {
+        if (e.code !== "no_such_key" || e.status != null && e.status !== 404) throw e
+        return null
+      }
+      const header = response?.headers.get("x-bucky-version")
+      const version = Number(header)
+      if (response?.status !== 200 || !/^[1-9]\d*$/.test(header) || !serial(version)) throw Error("invalid")
+      const raw = await readBody(response)
+      try {
+        const saved = JSON.parse(raw)
+        return { version, doc: validate(saved, scope), migrated: saved.version === 6 }
+      } catch { throw Error("invalid") }
+    }
     return {
-      async read(scope) {
-        await check()
-        let response
-        try {
-          response = await client.fetchObject(id, key)
-        } catch (e) {
-          if (e.code !== "no_such_key") throw e
-          await check()
-          return null
-        }
-        const version = Number(response.headers.get("x-bucky-version"))
-        if (!serial(version) || !version) throw Error("invalid")
-        if (Number(response.headers.get("content-length")) > maxBytes) throw Error("size")
-        const raw = checkSize(await response.text())
-        await check()
-        try {
-          const saved = JSON.parse(raw)
-          return { version, doc: validate(saved, scope), migrated: saved.version === 6 }
-        } catch { throw Error("invalid") }
-      },
+      read: (scope) => authorized(check, () => read(scope), true),
       async put(doc, version) {
         const body = checkSize(JSON.stringify(doc))
-        await check()
-        const receipt = await client.putBytes(id, key, body, {
+        const receipt = await authorized(check, () => client.putBytes(id, key, body, {
           contentType: "application/json", ...(version ? { if_version: version } : { if_none_match: "*" }),
-        })
-        await check()
-        if (receipt.bucket_id !== id || receipt.key !== key || !serial(receipt.version) || receipt.version <= (version ?? 0)) {
-          throw Error("receipt")
-        }
+        }))
+        if (receipt?.bucket_id !== id || receipt.key !== key || typeof receipt.obj_id !== "string" ||
+          !receipt.obj_id.trim() || !serial(receipt.version) || receipt.version <= (version ?? 0)) throw Error("receipt")
+        return receipt.version
       },
     }
   }
@@ -144,48 +171,62 @@ const BakerySync = ((B, Save, Practice) => {
       })])
     } finally { clearTimeout(timer) }
   }
-  function open({ user = null, zone = null, remote, storage, safe = () => true, changed = () => {} }) {
-    if (user && !zone || remote && !user) throw Error("missing identity")
+  function open({ user = null, zone = null, did = null, remote, storage, safe = () => true, changed = () => {} }) {
+    if (user && (!zone || !did) || remote && !user) throw Error("missing identity")
     const scope = scopeOf(zone, user)
     const suffix = user ? ".account." + encodeURIComponent(scope) : ""
-    const localKey = "moon-match.v7" + suffix
-    let raw, doc, legacy, warning = "", device = uuid(), imported = false
+    const partition = JSON.stringify([zone, user, app, did])
+    const localKey = user ? "moon-match.v8.account." + encodeURIComponent(partition) : "moon-match.v7"
+    const claimKey = (source) => "moon-match.v8.claim." + encodeURIComponent(source)
+    let raw, doc, warning = "", device = uuid()
     const blank = fromLegacy(Save.fresh(), scope, device)
-    try {
-      raw = storage.getItem(localKey)
-      const cached = raw ?? storage.getItem("moon-match.v6" + suffix)
-      if (cached !== null) {
-        const saved = JSON.parse(cached)
-        if (saved.book?.version !== (raw === null ? 6 : 7)) throw Error("invalid")
-        if (!writerId(saved.writer)) throw Error("invalid")
-        device = saved.writer
-        checkSize(JSON.stringify(saved.book))
-        doc = validate(saved.book, scope)
-        imported = raw === null
-      } else {
-        const claim = "moon-match.v6.imported." + encodeURIComponent(user)
-        const previous = user && storage.getItem(claim)
-        if (!previous || previous === scope) {
-          const old = Save.open(user, storage)
-          warning = old.warning
-          legacy = old.legacy
-          doc = validate(fromLegacy(old.data, scope, device), scope)
-          imported = old.hasData && !warning
-          if (imported && user && !previous) storage.setItem(claim, scope)
-        }
-      }
-    } catch {
-      warning = "读不到本机存档，已保留原记录。本次进度暂不保存。"
-    }
-    doc ??= blank
+    let meta = { version: 8, known: 0, revision: 0, confirmed: 0, guard: false, imports: [] }
     let status = user ? "等待同步" : "访客 · 仅存本机"
-    let timer, flight, again = false, deferred = false
+    let timer, flight, again = false, deferred = false, disposed = false, ready = false, missing = false
+    function cached(value, version) {
+      const saved = JSON.parse(value)
+      if (saved.book?.version !== Math.min(version, 7) || !writerId(saved.writer)) throw Error("invalid")
+      if (version === 8) {
+        const { writer, book, ...state } = saved
+        if (!exact(state, Object.keys(meta)) || state.version !== 8 || typeof state.guard !== "boolean" ||
+          ![state.known, state.revision, state.confirmed].every(serial) || state.confirmed > state.revision ||
+          !Array.isArray(state.imports) || !state.imports.every((s) => typeof s === "string")) throw Error("invalid")
+        meta = state
+      }
+      device = saved.writer
+      checkSize(JSON.stringify(saved.book))
+      return validate(saved.book, scope)
+    }
+    function load() {
+      raw = storage.getItem(localKey)
+      if (raw !== null) return cached(raw, user ? 8 : 7)
+      for (const version of user ? [7, 6] : [6]) {
+        const source = "moon-match.v" + version + suffix
+        const previous = storage.getItem(source)
+        if (previous === null) continue
+        if (user) {
+          const target = storage.getItem(claimKey(source))
+          if (target && target !== partition) return blank
+        }
+        const book = cached(previous, version)
+        if (user) {
+          storage.setItem(claimKey(source), partition)
+          meta = { ...meta, guard: true, revision: 1, imports: [source] }
+        }
+        return book
+      }
+      if (user) return blank
+      const old = Save.open(null, storage)
+      warning = old.warning
+      return old.hasData ? validate(fromLegacy(old.data, scope, device), scope) : blank
+    }
     function notify(text) {
+      if (disposed) return
       status = text
       changed(false)
     }
     function current() {
-      if (warning) return false
+      if (warning || disposed) return false
       try {
         if (storage.getItem(localKey) === raw) return true
         warning = "另一页已更新进度，本页暂停保存。刷新后可读取最新存档。"
@@ -194,16 +235,17 @@ const BakerySync = ((B, Save, Practice) => {
       }
       return false
     }
-    function persist(next) {
+    function persist(next, state = meta) {
       if (!current()) return false
       try {
-        const value = JSON.stringify({ writer: device, book: next })
+        const value = JSON.stringify({ writer: device, book: next, ...(user ? state : {}) })
         if (value !== raw) {
           checkSize(JSON.stringify(next))
           storage.setItem(localKey, value)
           raw = value
         }
         doc = next
+        meta = state
         return true
       } catch {
         warning = "无法保存进度，请检查存储空间或浏览器权限。"
@@ -211,12 +253,61 @@ const BakerySync = ((B, Save, Practice) => {
       }
     }
     function schedule(delay = 400) {
-      if (!remote || warning) return
+      if (!remote || warning || disposed) return
       notify("本机已保存 · 待同步")
       clearTimeout(timer)
       timer = setTimeout(sync, delay)
     }
+    function edit(next, imports = meta.imports) {
+      if (!persist(next, { ...meta, revision: meta.revision + 1, imports })) return false
+      schedule()
+      return true
+    }
+    function offer() {
+      if (!user || !ready || !current()) return
+      try {
+        const earlier = "moon-match.v6.imported." + encodeURIComponent(user)
+        const binding = storage.getItem(earlier)
+        if (!meta.imports.length && (!binding || binding === scope) &&
+          !storage.getItem("moon-match.v7" + suffix) && !storage.getItem("moon-match.v6" + suffix)) {
+          const source = "account." + user
+          const target = storage.getItem(claimKey(source))
+          const old = Save.open(user, storage)
+          if ((!target || target === partition) && old.hasData && !old.warning) {
+            return { source, label: "旧版账号", data: view(fromLegacy(old.data, scope, device)) }
+          }
+        }
+        const guest = open({ storage })
+        const data = guest.data
+        if (guest.warning || !data.choices.length && !data.stars.some(Boolean) && !data.recipes.length && !data.cards.length) return
+        const source = "guest." + guest.writer
+        const target = storage.getItem(claimKey(source))
+        if (target && target !== partition) return
+        const runs = guest.runs
+        const stamp = source + ":" + JSON.stringify([runs.map((r) => r.clock), data.stars, data.cards.length, data.recipes.length, data.seen.length])
+        if (!meta.imports.includes(stamp)) return { source, stamp, label: "本机访客", data, runs }
+      } catch {}
+    }
+    function claim(candidate) {
+      const latest = offer()
+      if (!latest || !equal(candidate, latest)) return false
+      const { source, stamp, data, runs } = latest
+      const incoming = fromLegacy(data, scope, uuid())
+      incoming.cards = data.cards
+      incoming.recipes = data.recipes
+      incoming.sound = doc.sound
+      incoming.lessons = doc.lessons
+      if (runs) incoming.runs = runs
+      const next = merge(doc, incoming)
+      if (next.runs.length > 64) return false
+      try {
+        storage.setItem(claimKey(source), partition)
+      } catch { return false }
+      const keep = meta.imports.filter((item) => !item.startsWith(source + ":"))
+      return edit(next, [...keep, stamp ?? source])
+    }
     function write(data) {
+      if (!current()) return warning
       if (doc.runs.length > 1 && view(doc).choices.length > 1) return "请先选择要继续的那一盘。"
       const next = {
         ...doc, stars: doc.stars.map((n, i) => Math.max(n, data.stars[i])),
@@ -230,21 +321,29 @@ const BakerySync = ((B, Save, Practice) => {
         warning = "棋盘未通过校验，保留上次进度。请刷新后重试。"
         return warning
       }
-      if (persist(same ? next : nextRun(next, device, data.game))) schedule()
+      const update = same ? next : nextRun(next, device, data.game)
+      if (!equal(doc, update)) edit(update)
       return warning
     }
     function choose(index) {
       const game = view(doc).choices[index]
-      if (!game || !persist(nextRun(doc, device, game))) return false
-      schedule(0)
-      return true
+      return !!game && edit(nextRun(doc, device, game))
     }
-    async function exchange() {
-      deferred = false
+    async function exchange(restore) {
+      deferred = ready = missing = false
       notify("同步中…")
       for (let attempt = 0; attempt < 3; attempt++) {
         const head = await bounded(remote.read(scope))
         if (!current()) return
+        if (!head && (meta.known || meta.guard || attempt) && !(restore && !attempt)) {
+          missing = true
+          return notify("Zone 存档缺失 · 已暂停上传")
+        }
+        if (head && head.version < meta.known) return notify("Zone 版本回退 · 已暂停上传")
+        if (head && (head.version !== meta.known || meta.guard)) {
+          if (!persist(doc, { ...meta, known: head.version, guard: false })) return
+        }
+        if (restore && head) return notify("Zone 存档已重新出现 · 请重新同步")
         if (head && !equal(head.doc, doc)) {
           const merged = merge(doc, head.doc)
           if (merged.runs.length > 64) throw Error("size")
@@ -257,23 +356,35 @@ const BakerySync = ((B, Save, Practice) => {
             changed(true)
           }
         }
+        if (!current()) return
+        const { revision } = meta
         const snapshot = doc
         if (head?.migrated || !equal(snapshot, head?.doc ?? blank)) {
-          try { await bounded(remote.put(snapshot, head?.version)) } catch (e) {
-            if (e.code === "precondition_failed" || e.status === 412) continue
-            throw e
+          let version
+          try {
+            version = await bounded(remote.put(snapshot, head?.version))
+          } catch (e) {
+            if (!current()) return
+            if (e.code === "precondition_failed" || e.status === 412) {
+              if (!meta.known && !meta.guard && !persist(doc, { ...meta, guard: true })) return
+              continue
+            }
+            if (e.status || e.message === "changed") throw e
+            throw Error("receipt")
           }
-        }
-        if (!current()) return
-        if (snapshot !== doc) {
+          if (!current() || !persist(doc, { ...meta, known: version, guard: false, confirmed: revision })) return
+        } else if (meta.confirmed !== revision && !persist(doc, { ...meta, confirmed: revision })) return
+        if (revision !== meta.revision) {
           again = true
           return
         }
-        return notify("已同步到此 Zone")
+        ready = true
+        return notify(head || meta.known ? "已同步到此 Zone" : "已连接 · 暂无 Zone 存档")
       }
       notify("多台设备正在更新 · 稍后重试")
     }
-    function sync() {
+    function sync(restore = false) {
+      if (disposed) return Promise.resolve()
       if (!remote || !current()) {
         changed(false)
         return Promise.resolve()
@@ -284,15 +395,20 @@ const BakerySync = ((B, Save, Practice) => {
         again = true
         return flight
       }
-      flight = exchange().catch((e) => {
+      flight = exchange(restore === true && missing).catch((e) => {
+        if (disposed) return
         if (e.message === "changed") warning = "登录账号或 Zone 已变化，本页暂停保存。请刷新后继续。"
         const messages = {
           invalid: "Zone 存档不兼容 · 已保留两端记录",
           size: "存档过大 · 已暂停同步",
+          receipt: "上传结果待核实 · 请重新同步",
         }
-        notify(messages[e.message] || (e.status === 403 ? "同步未获授权 · 进度留在本机" : "同步暂不可用 · 进度留在本机"))
+        const full = e.status === 507 || e.code === "quota_exceeded"
+        notify(messages[e.message] || (full ? "Zone 空间不足 · 进度留在本机" :
+          e.status === 403 ? "同步未获授权 · 进度留在本机" : "同步暂不可用 · 进度留在本机"))
       }).finally(() => {
         flight = null
+        if (disposed) return
         if (warning) changed(false)
         if (again) {
           again = false
@@ -301,17 +417,34 @@ const BakerySync = ((B, Save, Practice) => {
       })
       return flight
     }
-    if (imported) persist(doc)
+    try {
+      doc = load()
+      if (raw === null && doc !== blank) persist(doc)
+    } catch {
+      doc = blank
+      warning = "读不到本机存档，已保留原记录。本次进度暂不保存。"
+    }
     return {
-      write, sync, choose, legacy,
+      write, sync, choose, offer, claim,
+      dispose() {
+        disposed = true
+        clearTimeout(timer)
+      },
       flush() { if (timer) return sync() },
       retry() { if (deferred && safe()) schedule(0) },
+      get writer() { return device },
+      get runs() { return structuredClone(doc.runs) },
+      get ready() { return ready && !disposed && !warning },
+      get missing() { return missing && !disposed && !warning },
+      get progress() {
+        return { version: meta.known, revision: meta.revision, confirmed: meta.confirmed }
+      },
       get data() { return view(doc) },
       get warning() { return warning },
       get status() { return warning ? "已暂停保存" : status },
     }
   }
-  return { app, open, bucket, favorite, equal, merge, validate, scopeOf }
+  return { app, open, bucket, authorized, bounded, favorite, equal, merge, validate, scopeOf }
 })(typeof module === "undefined" ? Bakery : require("./engine.js"),
   typeof module === "undefined" ? BakerySave : require("./save.js"),
   typeof module === "undefined" ? Practice : require("./practice.js"))

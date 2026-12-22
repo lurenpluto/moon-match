@@ -1,6 +1,6 @@
 "use strict"
 
-function MoonOffice({ el, btn, group, open, memo, scene, mail, album, keep, start, practice, levels }) {
+function MoonOffice({ el, btn, group, open, memo, scene, mail, syncBar, album, keep, start, practice, levels }) {
   const alive = (node) => node.isConnected && node.closest("dialog")?.open
   const note = (line) => el("p", "note", line)
   const show = (heading, nodes) => open(heading, nodes, "post")
@@ -70,12 +70,10 @@ function MoonOffice({ el, btn, group, open, memo, scene, mail, album, keep, star
       online.push(el("h3", "", "我的信箱"), group(btn("收件箱", () => box(false)), btn("寄件箱", () => box(true))),
         note(mail().user + " · " + mail().zone + " · 来信保留 7 天"))
     } else {
-      if (Chef.available) online.push(btn("登录后收发来信", async () => {
-        try { await Chef.login() } catch { msg.textContent = "登录暂不可用，仍可导入和保存原图。" }
-      }))
-      online.push(note("离线也能用原图传题。在 BuckyOS 登录后，可以给同一 Zone 的朋友寄信。"))
+      if (Chef.available) online.push(syncBar(true))
+      online.push(note("离线也能用原图传题。连接烘焙坊后，可以给同一 Zone 的朋友寄信。"))
     }
-    show("月光邮局", [intro, controls, input, msg, ...online, group(btn("返回选关", levels))])
+    open("月光邮局", [intro, controls, input, msg, ...online, group(btn("返回选关", levels))], "postHome")
   }
   function choose() {
     const saved = album()
@@ -272,5 +270,5 @@ function MoonOffice({ el, btn, group, open, memo, scene, mail, album, keep, star
       }
     } catch (e) { msg.textContent = problem(e) }
   }
-  return { link, compose }
+  return { link, compose, home }
 }
