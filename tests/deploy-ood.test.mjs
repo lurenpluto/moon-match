@@ -405,6 +405,7 @@ test("验收当前消消乐首页、脚本、SDK、样式和游戏插画，拒�
     "/",
     "/game.js",
     "/journey.js",
+    "/festivals.js",
     "/engine.js",
     "/save.js",
     "/sync.js",
@@ -435,6 +436,7 @@ test("验收当前消消乐首页、脚本、SDK、样式和游戏插画，拒�
     "/art/trail-snow.webp",
     "/art/trail-morning.webp",
     "/art/trail-oven.webp",
+    "/art/trail-yule.webp",
   ]
   const assets = new Map()
   for (const path of paths) {

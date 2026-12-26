@@ -2,7 +2,6 @@
 
 const BakerySync = ((B, Save, Practice) => {
   const app = "moon-match.lurenpluto.bns.did"
-  const key = "profile.json"
   const maxBytes = 2 * 1024 * 1024
   const scopeOf = (zone, user) => user ? JSON.stringify([zone, user, app]) : "guest"
   const object = (v) => v && typeof v === "object" && !Array.isArray(v)
@@ -24,7 +23,7 @@ const BakerySync = ((B, Save, Practice) => {
   }
   const gameKeys = ["level", "slow", "recipe", "seed", "steps", "used", "score", "got", "jam", "flavors",
     "pin", "fold", "status", "lit", "cover", "tiles", "oven"]
-  const game = (g) => object(g) && Object.keys(g).every((k) => gameKeys.includes(k)) && Save.validGame(g)
+  const game = (g, trip) => object(g) && Object.keys(g).every((k) => gameKeys.includes(k)) && Save.validGame(g, trip)
   function move(m, size) {
     const pos = (i) => Number.isInteger(i) && i >= 0 && i < size
     return exact(m, ["a", "b"]) && pos(m.a) && pos(m.b) ||
@@ -42,11 +41,17 @@ const BakerySync = ((B, Save, Practice) => {
     if (!validCard(card)) throw Error("invalid")
     return card
   }
-  function validRun(r) {
+  function validRun(r, trip) {
     return exact(r, ["clock", "game"]) && object(r.clock) && Object.keys(r.clock).length > 0 &&
-      Object.entries(r.clock).every(([id, n]) => writerId(id) && serial(n) && n > 0) && game(r.game)
+      Object.entries(r.clock).every(([id, n]) => writerId(id) && serial(n) && n > 0) && game(r.game, trip)
   }
-  function validate(doc, scope) {
+  function validate(doc, scope, trip) {
+    if (trip) {
+      if (!exact(doc, ["version", "scope", "stars", "runs"]) || doc.version !== 1 || doc.scope !== scope ||
+        !Array.isArray(doc.stars) || doc.stars.length !== trip.main.length || !doc.stars.every((n) => serial(n) && n <= 3) ||
+        !Array.isArray(doc.runs) || doc.runs.length > 64 || !doc.runs.every((r) => validRun(r, trip))) throw Error("invalid")
+      return doc
+    }
     const size = doc?.version === 6 ? 20 : B.levels.length
     if (!exact(doc, ["version", "scope", "stars", "seen", "recipes", "cards", "runs", "sound", "lessons"]) ||
       ![6, 7].includes(doc.version) || doc.scope !== scope ||
@@ -65,12 +70,16 @@ const BakerySync = ((B, Save, Practice) => {
     function covers(x, y) {
       return Object.entries(y).every(([id, n]) => x[id] >= n)
     }
-    return {
-      version: 7, scope: a.scope,
+    const progress = {
+      version: a.version, scope: a.scope,
       stars: a.stars.map((n, i) => Math.max(n, b.stars[i])),
+      runs: runs.filter((r) => !runs.some((other) => covers(other.clock, r.clock) && !covers(r.clock, other.clock))),
+    }
+    if (a.version === 1) return progress
+    return {
+      ...progress,
       seen: union(a.seen, b.seen), recipes: union(a.recipes, b.recipes), cards: union(a.cards, b.cards),
       sound: later(a.sound, b.sound), lessons: later(a.lessons, b.lessons),
-      runs: runs.filter((r) => !runs.some((other) => covers(other.clock, r.clock) && !covers(r.clock, other.clock))),
     }
   }
   function nextRun(doc, writer, game) {
@@ -90,11 +99,11 @@ const BakerySync = ((B, Save, Practice) => {
     }
     return equal(data.game, B.start()) ? doc : nextRun(doc, writer, data.game)
   }
-  function view(doc) {
+  function view(doc, trip) {
     const { stars, seen, recipes, cards, runs, sound, lessons } = doc
     return structuredClone({
-      stars, seen, recipes, cards, sound: sound.value, lessons: lessons.value,
-      game: runs[0]?.game ?? B.start(), choices: union(runs.map((r) => r.game)),
+      stars, seen: seen ?? [], recipes: recipes ?? [], cards: cards ?? [], sound: sound?.value, lessons: lessons?.value,
+      game: runs[0]?.game ?? B.start(trip?.main[0]), choices: union(runs.map((r) => r.game)),
     })
   }
   function checkSize(raw) {
@@ -132,7 +141,8 @@ const BakerySync = ((B, Save, Practice) => {
     await check()
     return result
   }
-  function bucket(client, id, check) {
+  function bucket(client, id, check, trip) {
+    const key = trip ? "journeys/" + trip.id + "-v1.json" : "profile.json"
     async function read(scope) {
       let response
       try {
@@ -147,7 +157,7 @@ const BakerySync = ((B, Save, Practice) => {
       const raw = await readBody(response)
       try {
         const saved = JSON.parse(raw)
-        return { version, doc: validate(saved, scope), migrated: saved.version === 6 }
+        return { version, doc: validate(saved, scope, trip), migrated: saved.version === 6 }
       } catch { throw Error("invalid") }
     }
     return {
@@ -171,21 +181,22 @@ const BakerySync = ((B, Save, Practice) => {
       })])
     } finally { clearTimeout(timer) }
   }
-  function open({ user = null, zone = null, did = null, remote, storage, safe = () => true, changed = () => {} }) {
+  function open({ user = null, zone = null, did = null, remote, storage, trip, safe = () => true, changed = () => {} }) {
     if (user && (!zone || !did) || remote && !user) throw Error("missing identity")
-    const scope = scopeOf(zone, user)
+    const scope = scopeOf(zone, user) + (trip ? "/" + trip.id : "")
     const suffix = user ? ".account." + encodeURIComponent(scope) : ""
-    const partition = JSON.stringify([zone, user, app, did])
-    const localKey = user ? "moon-match.v8.account." + encodeURIComponent(partition) : "moon-match.v7"
+    const partition = JSON.stringify(trip ? [zone, user, app, did, trip.id] : [zone, user, app, did])
+    const localKey = trip ? "moon-match.journey." + trip.id + ".v1." + (user ? encodeURIComponent(partition) : "guest") :
+      user ? "moon-match.v8.account." + encodeURIComponent(partition) : "moon-match.v7"
     const claimKey = (source) => "moon-match.v8.claim." + encodeURIComponent(source)
     let raw, doc, warning = "", device = uuid()
-    const blank = fromLegacy(Save.fresh(), scope, device)
+    const blank = trip ? { version: 1, scope, stars: trip.main.map(() => 0), runs: [] } : fromLegacy(Save.fresh(), scope, device)
     let meta = { version: 8, known: 0, revision: 0, confirmed: 0, guard: false, imports: [] }
     let status = user ? "等待同步" : "访客 · 仅存本机"
     let timer, flight, again = false, deferred = false, disposed = false, ready = false, missing = false
     function cached(value, version) {
       const saved = JSON.parse(value)
-      if (saved.book?.version !== Math.min(version, 7) || !writerId(saved.writer)) throw Error("invalid")
+      if (saved.book?.version !== (trip ? 1 : Math.min(version, 7)) || !writerId(saved.writer)) throw Error("invalid")
       if (version === 8) {
         const { writer, book, ...state } = saved
         if (!exact(state, Object.keys(meta)) || state.version !== 8 || typeof state.guard !== "boolean" ||
@@ -195,11 +206,12 @@ const BakerySync = ((B, Save, Practice) => {
       }
       device = saved.writer
       checkSize(JSON.stringify(saved.book))
-      return validate(saved.book, scope)
+      return validate(saved.book, scope, trip)
     }
     function load() {
       raw = storage.getItem(localKey)
       if (raw !== null) return cached(raw, user ? 8 : 7)
+      if (trip) return blank
       for (const version of user ? [7, 6] : [6]) {
         const source = "moon-match.v" + version + suffix
         const previous = storage.getItem(source)
@@ -268,7 +280,7 @@ const BakerySync = ((B, Save, Practice) => {
       try {
         const earlier = "moon-match.v6.imported." + encodeURIComponent(user)
         const binding = storage.getItem(earlier)
-        if (!meta.imports.length && (!binding || binding === scope) &&
+        if (!trip && !meta.imports.length && (!binding || binding === scope) &&
           !storage.getItem("moon-match.v7" + suffix) && !storage.getItem("moon-match.v6" + suffix)) {
           const source = "account." + user
           const target = storage.getItem(claimKey(source))
@@ -277,10 +289,10 @@ const BakerySync = ((B, Save, Practice) => {
             return { source, label: "旧版账号", data: view(fromLegacy(old.data, scope, device)) }
           }
         }
-        const guest = open({ storage })
+        const guest = open({ storage, trip })
         const data = guest.data
         if (guest.warning || !data.choices.length && !data.stars.some(Boolean) && !data.recipes.length && !data.cards.length) return
-        const source = "guest." + guest.writer
+        const source = (trip ? trip.id + "." : "") + "guest." + guest.writer
         const target = storage.getItem(claimKey(source))
         if (target && target !== partition) return
         const runs = guest.runs
@@ -292,12 +304,14 @@ const BakerySync = ((B, Save, Practice) => {
       const latest = offer()
       if (!latest || !equal(candidate, latest)) return false
       const { source, stamp, data, runs } = latest
-      const incoming = fromLegacy(data, scope, uuid())
-      incoming.cards = data.cards
-      incoming.recipes = data.recipes
-      incoming.sound = doc.sound
-      incoming.lessons = doc.lessons
-      if (runs) incoming.runs = runs
+      const incoming = trip ? { ...blank, stars: data.stars, runs } : fromLegacy(data, scope, uuid())
+      if (!trip) {
+        incoming.cards = data.cards
+        incoming.recipes = data.recipes
+        incoming.sound = doc.sound
+        incoming.lessons = doc.lessons
+        if (runs) incoming.runs = runs
+      }
       const next = merge(doc, incoming)
       if (next.runs.length > 64) return false
       try {
@@ -308,16 +322,18 @@ const BakerySync = ((B, Save, Practice) => {
     }
     function write(data) {
       if (!current()) return warning
-      if (doc.runs.length > 1 && view(doc).choices.length > 1) return "请先选择要继续的那一盘。"
-      const next = {
-        ...doc, stars: doc.stars.map((n, i) => Math.max(n, data.stars[i])),
-        seen: union(doc.seen, data.seen), recipes: union(doc.recipes, data.recipes), cards: union(doc.cards, data.cards),
+      if (doc.runs.length > 1 && view(doc, trip).choices.length > 1) return "请先选择要继续的那一盘。"
+      const next = { ...doc, stars: doc.stars.map((n, i) => Math.max(n, data.stars[i])) }
+      if (!trip) {
+        next.seen = union(doc.seen, data.seen)
+        next.recipes = union(doc.recipes, data.recipes)
+        next.cards = union(doc.cards, data.cards)
+        for (const k of ["sound", "lessons"]) {
+          if (data[k] !== doc[k].value) next[k] = { value: data[k], rev: doc[k].rev + 1, by: device }
+        }
       }
-      for (const k of ["sound", "lessons"]) {
-        if (data[k] !== doc[k].value) next[k] = { value: data[k], rev: doc[k].rev + 1, by: device }
-      }
-      const same = equal(data.game, doc.runs[0]?.game ?? B.start())
-      if (!same && !game(data.game)) {
+      const same = equal(data.game, doc.runs[0]?.game ?? B.start(trip?.main[0]))
+      if (!same && !game(data.game, trip)) {
         warning = "棋盘未通过校验，保留上次进度。请刷新后重试。"
         return warning
       }
@@ -326,7 +342,7 @@ const BakerySync = ((B, Save, Practice) => {
       return warning
     }
     function choose(index) {
-      const game = view(doc).choices[index]
+      const game = view(doc, trip).choices[index]
       return !!game && edit(nextRun(doc, device, game))
     }
     async function exchange(restore) {
@@ -439,7 +455,7 @@ const BakerySync = ((B, Save, Practice) => {
       get progress() {
         return { version: meta.known, revision: meta.revision, confirmed: meta.confirmed }
       },
-      get data() { return view(doc) },
+      get data() { return view(doc, trip) },
       get warning() { return warning },
       get status() { return warning ? "已暂停保存" : status },
     }

@@ -52,9 +52,9 @@ const BakerySave = ((B) => {
     if (oven.at === -1) return oven.left === 0
     return B.food(g.tiles[oven.at]) && !g.cover[oven.at] && oven.left > 0 && oven.left <= lv.oven
   }
-  function validGame(g) {
-    if (!g || !level(g.level) || typeof g.slow !== "boolean" || !recipe(g.recipe)) return false
-    const lv = B.levels[g.level]
+  function validGame(g, trip) {
+    if (!g || !(trip ? trip.main.includes(g.level) : level(g.level)) || typeof g.slow !== "boolean" || !recipe(g.recipe)) return false
+    const lv = B.catalog[g.level]
     if (
       !count(g.seed) || g.seed > 0xffffffff || !count(g.used) || !count(g.steps) || !count(g.score) ||
       ![0, 1].includes(g.pin) || ![0, 1].includes(g.fold) ||

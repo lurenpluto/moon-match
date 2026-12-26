@@ -37,7 +37,7 @@ const BakerTips = ((B) => {
     const gift = group && board.special(group)
     const shape = gift != null ? equipment[gift][0] :
       group && board.row(group[0]) === board.row(group[1]) ? "横排三消" : "竖排三消"
-    const goals = B.levels[g.level].goals
+    const goals = B.catalog[g.level].goals
     const food = group && frame.before[group[0]]
     const left = (goals[food] || 0) - g.got[food]
     const result = { action, area: frame.hit }
@@ -86,16 +86,16 @@ const BakerTips = ((B) => {
       symbol: bun ? 10 : gift ?? 18 }
   }
   function advice(g, i, { stage, hint, tool, axis, selected = -1 } = {}) {
-    if (g.status !== "playing" || !B.levels[g.level].live[i]) return null
+    if (g.status !== "playing" || !B.catalog[g.level].live[i]) return null
     const id = g.tiles[i], board = B.board(g)
     if (id === B.EGG && tool !== "pin") {
-      const below = board.cells.filter((j) => j > i && board.col(i) === board.col(j) && B.levels[g.level].live[j])
+      const below = board.cells.filter((j) => j > i && board.col(i) === board.col(j) && B.catalog[g.level].live[j])
       return { badge: "送进篮子", symbol: B.BASKET, breaks: below, label: "下方还有", value: below.length + " 格",
         text: "鸡蛋不能交换，也不会被炸碎。消掉正下方的点心和奶油，落到篮子就收好啦！" }
     }
     if (g.cover?.[i]) {
       const layer = g.cover[i]
-      const level = B.levels[g.level]
+      const level = B.catalog[g.level]
       const border = layer === B.TIN ? level.tin : [i]
       const area = board.cells.filter((j) => level.live[j] && !g.cover[j] && border.some((k) => board.adjacent(k, j)))
       if (layer >= B.ROPE) {
@@ -177,7 +177,7 @@ const BakerTips = ((B) => {
         return describe(g, i, { a, b }, frame, "assist", false)
       }
     }
-    const left = (B.levels[g.level].goals[id] || 0) - g.got[id]
+    const left = (B.catalog[g.level].goals[id] || 0) - g.got[id]
     return { badge: left > 0 ? "订单还差 " + left : "先留着",
       text: g.jam.includes(i) ? "这层果酱只留一手。先在别处铺新酱吧。" :
         "这枚暂时换不动。先在别处消除，等新食材落下来。",
@@ -202,14 +202,14 @@ const BakerTips = ((B) => {
       info.badge = "出炉还剩 " + g.oven.left + " 步"
       info.text = "和" + B.names[g.tiles[i]] + "一起消，或用设备救出牛角包。" + (info.action ? info.text : "烤糊全关最多少一星。")
       info.symbol = B.CROISSANT
-    } else if (info && B.levels[g.level].belt?.includes(i)) {
+    } else if (info && B.catalog[g.level].belt?.includes(i)) {
       info.text += " 走一步，沿箭头转一格。"
     }
     if (g.lit && info) {
       const result = info.action && B.play(g, info.action)
       const stamps = result?.frames[0].stamps
       const ready = result ? B.pending(result.g) : []
-      const moon = B.levels[g.level].moons.includes(i)
+      const moon = B.catalog[g.level].moons.includes(i)
       if (stamps?.length) {
         info.badge = "复烤亮印"
         info.symbol = B.MOON

@@ -16,6 +16,14 @@
 
 ## 最终提示词
 
+### 星铃雪夜
+
+以 `web/art/trail-snow.webp` 为风格参考，使用 Codex 内置 imagegen 生成不透明的方形冰湖背景，转换为 [web/art/trail-yule.webp](web/art/trail-yule.webp)。站点、路线和旅行中的小动物由游戏单独绘制。手账的纪念章取自湖岸右下角的雪橇。圣诞树顶星、雪人的积雪树枝和袜口挂环由 `web/art.js` 按烤盘形状绘制。
+
+```text
+Use case: illustration-story. A completely new square, full-bleed hand-painted 2.5D Christmas Eve level map background for an original cozy bakery puzzle game. The reference is our existing snow village map for art style, soft miniature scale, isometric overhead view and generous negative space only. New setting: a moonlit Christmas cookie market around a broad open skating pond of frosty luminous turquoise blue ice. Beautiful soft textured sparkling ice surface with hints of sweeping skate curves, snowflakes, tiny star reflections. Absolutely keep the CENTER 64% OF WIDTH AND 70% OF HEIGHT open, empty and quiet with no obstacles. NO PATHS, NO UI, NO NODES, NO TEXT, NO NUMBERS. Map markers will be added later. At the upper RIGHT corner a glorious lit Christmas tree with a big glowing gold star and many colorful baubles, striped candy canes, garland and gift packages. Upper LEFT: a warmly lit gingerbread chalet bakery with snow capped red tiled roof, decorated stockings, green wreath, glowing windows and a wooden sign shaped like golden bread, no lettering. Lower left corner: a cheerful white snowman wearing a knitted red scarf with a small lantern, next to a snow-laden fir branch. Lower right corner: a red sleigh piled with gifts and bread baskets. Narrow snowy banks and little frosted pines and tiny warm golden fairy lights just at outer edges. Compose decorative groups tightly in four corners to leave the ice rink clear. Deep teal and cool sapphire night shadows with bright gold glows, fresh crimson and evergreen accents. Cozy magical soft light, dimensional painterly brushwork, appetizing details, playful and sweet, polished original artwork. Full bleed, no frame, no horizon, no logos.
+```
+
 ### 圣诞烤坊
 
 用 Codex 内置 imagegen 生成两张新图，保留透明通道并转成 WebP 随游戏打包。原味图集保持原样。四套棋盘底色沿用关卡的色号。糖果包边、绿松枝和小灯在 Canvas 上沿实际轮廓绘制。每类目标各占相同的一段进度，按已完成比例相加，从正上方顺时针点亮灯串。灯光完全由当前订单推算，过关后不会重置别的进度。

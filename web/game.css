@@ -783,3 +783,42 @@ body[data-theme=christmas] .back img{object-position:13% center}
   .music-row{padding:5px 10px}
   .unmute{font-size:14px;min-height:32px;padding:2px}
 }
+
+.festival-link{position:absolute;right:3.4%;bottom:3.6%;gap:.24em;padding:0 .7em 0 .12em;min-height:2.56em;line-height:1.1;border-radius:2em;background:linear-gradient(#f46e5d,#bb2737 68%,#9d1b2d);border:2px solid #6d2430;box-shadow:inset 0 0 0 2px #ffdf8d,0 3px #6a2421,0 5px 8px #53203977;color:#fff9da;text-shadow:0 2px #741221;font-size:clamp(13px,3.1cqmin,22px);z-index:2}
+.festival-link canvas{width:2.75em;margin:-.47em -.14em -.13em -.24em;filter:drop-shadow(0 2px 1px #66251caa)}
+.festival-link b{font:900 1.45em/.9 system-ui}
+.festival-link+.trail-count{left:36%}
+.travel[data-land=yule]{--land:#7fd4ec;--rim:#8f2b26;--title:#11675b;--flag:#ed5a43;--edge-flag:#b21e31}
+.travel[data-land=yule] .land-title{background:linear-gradient(#269677,#0c5b54)}
+.travel[data-land=yule] .trail .crust{stroke:#982c33}
+.travel[data-land=yule] .trail .icing{stroke:#fff5da}
+.travel[data-land=yule] .trail .stitches{stroke:#e9695c;stroke-width:1.3;stroke-dasharray:1.5 2.5}
+.travel[data-land=yule] .trail .baked-road{stroke:#ffd34e}
+.travel[data-land=yule] .travel-guest .shape-preview{width:22%;margin:-.35em 0 -.35em auto;max-width:4.9em;rotate:6deg;flex:none}
+.travel[data-land=yule] .travel-guest canvas:first-child{max-width:27%}
+.travel[data-land=yule] .travel-guest .stars{bottom:-.74em;right:4%}
+.travel[data-land=yule] .travel-guest h3{font-size:1.23em!important}
+.festival-prize{padding:.65em;display:flex;align-items:center;gap:12px;border-radius:18px;background:linear-gradient(130deg,#185b58,#17816d);color:#fffae1;box-shadow:inset 0 0 0 2px #f9cc71}
+.festival-prize strong{font-size:18px;color:#ffedab}
+.festival-prize p{font-size:14px;margin-top:3px}
+#sheet[data-kind=wardrobe] .buttons button{flex:auto;padding-inline:8px}
+@media(max-height:470px) and (min-width:550px){
+  #sheet[data-kind=wardrobe] .buttons button{min-height:34px;font-size:14px;padding:3px 7px}
+}
+.festival-prize span{width:25%;aspect-ratio:1;border-radius:50%;isolation:isolate;overflow:hidden;border:3px solid #ffdb73;flex:none;box-shadow:0 3px #603a21}
+.festival-prize img{display:block;width:324%;max-width:none;translate:-68% -63%}
+.festival-prize[data-earned=false] span{filter:grayscale(.82)}
+@container (max-width:410px){
+  .festival-link+.trail-count{left:30%;font-size:11px;padding:.3em .75em;gap:.65em}
+  .festival-link{font-size:13px}
+  .travel[data-land=yule] .travel-guest h3{font-size:1.05em!important}
+}
+@container (max-height:330px){
+  .festival-link{font-size:12px}
+  .travel[data-land=yule] .travel-guest .shape-preview{max-width:3.5em}
+}
+@container (max-width:280px){
+  .festival-link+.trail-count{left:28%;font-size:10px;gap:.4em;padding:.3em .5em}
+  .festival-link{font-size:11px}
+  .festival-link b{display:none}
+}

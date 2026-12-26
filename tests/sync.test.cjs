@@ -20,7 +20,8 @@ function memory() {
   const map = new Map()
   return { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), map }
 }
-function backend() {
+function backend(trip) {
+  const key = trip ? "journeys/" + trip.id + "-v1.json" : "profile.json"
   const server = {
     version: 0, body: null, writes: 0,
     async fetchObject(bucket, path) {
@@ -44,8 +45,8 @@ function backend() {
     },
     get book() { return JSON.parse(this.body) },
   }
-  const remote = S.bucket(server, id, async () => {})
-  const open = (opts) => S.open({ user, zone, did, storage: memory(), remote, ...opts })
+  const remote = S.bucket(server, id, async () => {}, trip)
+  const open = (opts) => S.open({ user, zone, did, storage: memory(), remote, trip, ...opts })
   return { server, remote, open }
 }
 function change(device, fields) {
@@ -599,4 +600,61 @@ test("切换账号停用旧会话后，迟到的读结果不能改动缓存或�
   assert.equal(updates, before)
   assert.equal(storage.getItem(localKey), null)
   assert.equal(old.data.game.level, 0)
+})
+
+test("圣诞旅程跨端合并每站最佳星数，并发棋局供选择，不接受主线或异版本数据", async () => {
+  const trip = B.festivals.find("christmas")
+  const { server, open } = backend(trip)
+  const a = open(), b = open()
+  await Promise.all([a.sync(), b.sync()])
+  assert.equal(server.writes, 0)
+  change(a, { game: B.start(trip.main[1]), stars: [3, 0, 0, 0, 0, 0] })
+  change(b, { game: B.start(trip.main[2]), stars: [1, 2, 0, 0, 0, 0] })
+  await a.sync()
+  await b.sync()
+  await a.sync()
+  const book = server.book
+  assert.equal(book.scope, scope + "/christmas")
+  assert.equal(book.version, 1)
+  assert.deepEqual(book.stars, [3, 2, 0, 0, 0, 0])
+  assert.equal(a.data.choices.length, 2)
+  assert.deepEqual(a.data, b.data)
+  assert.throws(() => S.validate(book, scope, trip))
+  assert.throws(() => S.validate({ ...book, version: 2 }, book.scope, trip))
+  assert.throws(() => S.validate({ ...book, stars: star(3) }, book.scope, trip))
+  book.runs[0].game = B.start(1)
+  assert.throws(() => S.validate(book, book.scope, trip))
+  assert.ok(b.choose(1))
+  await b.sync()
+  await a.sync()
+  assert.equal(server.book.runs.length, 1)
+  assert.deepEqual(a.data, b.data)
+  a.dispose()
+  b.dispose()
+})
+
+test("节日访客进度单独认领，不更改主线、其他 Zone、用户或 DID 的本机数据", async () => {
+  const trip = B.festivals.find("christmas")
+  const storage = memory()
+  change(S.open({ storage }), { game: B.start(3) })
+  const before = storage.getItem("moon-match.v7")
+  change(S.open({ storage, trip }), { game: B.start(trip.main[1]), stars: [2, 0, 0, 0, 0, 0] })
+  const { open, server } = backend(trip)
+  const a = open({ storage })
+  await a.sync()
+  assert.equal(server.writes, 0)
+  assert.equal(a.offer().data.game.level, trip.main[1])
+  assert.ok(a.claim(a.offer()))
+  await a.sync()
+  assert.equal(a.offer(), undefined)
+  assert.equal(server.book.runs[0].game.level, trip.main[1])
+  assert.deepEqual(open({ storage }).data, a.data)
+  for (const other of [{ user: "bob" }, { zone: "other.test" }, { did: "did:example:new" }]) {
+    assert.equal(open({ storage, ...other }).data.game.level, trip.main[0])
+  }
+  assert.equal(storage.getItem("moon-match.v7"), before)
+  storage.setItem("moon-match.journey.christmas.v1.guest", "{")
+  assert.ok(S.open({ storage, trip }).warning)
+  assert.equal(S.open({ storage }).data.game.level, 3)
+  a.dispose()
 })

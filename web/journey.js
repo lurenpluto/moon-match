@@ -92,16 +92,48 @@ const Journey = (() => {
 })()
 if (typeof module !== "undefined") module.exports = Journey
 
-function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectLevel, orderName, begin, best, game, active, focus, wardrobe }) {
-  const { stations, routes, chapters, sides } = Journey
-  const progress = Journey.plan(best)
+function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectLevel, orderName, begin, best, game, active, focus, wardrobe, trip, travel, syncBar, showBook }) {
+  const { chapters, sides } = Journey
+  const routes = trip ? [trip] : Journey.routes
+  const stations = trip?.stations ?? Journey.stations
+  const progress = trip ? MoonFestivals.plan(trip, best) : Journey.plan(best)
+  if (trip) best = Object.fromEntries(trip.main.map((id, i) => [id, best[i]]))
   const names = ["草莓兔", "花尾狐狸", "雨衣鸭", "滑轮鼠", "背篓熊", "蓝莓冻双胞胎"]
   let selected = focus ?? (active ? game.level : progress.target)
   let slow = game.slow, preview, swipe
-  const level = (i) => Bakery.levels[i]
+  const level = (i) => Bakery.catalog[i]
   const name = (i) => orderName(i) + " · " + level(i).name
   const returning = () => openMap()
+  function festivalBook() {
+    const prize = el("div", "festival-prize")
+    prize.dataset.earned = progress.earned
+    const stamp = el("span")
+    const picture = el("img")
+    picture.src = window.moonArt?.[trip.art] ?? "art/trail-" + trip.art + ".webp"
+    picture.alt = ""
+    stamp.append(picture)
+    const details = el("div")
+    details.append(el("strong", "", trip.reward + (progress.earned ? " · 已点亮" : " · 待点亮")),
+      el("p", "", progress.earned ? trip.letter : "每站获得一颗星，就能收到小动物的来信和这枚纪念章。"))
+    prize.append(stamp, details)
+    const boards = el("div", "choices")
+    for (const id of trip.main) {
+      const tile = btn("", () => jump(id), "card" + (id === selected ? " current" : ""))
+      tile.append(previewTray(level(id)), el("span", "", level(id).name), stars(best[id]))
+      boards.append(tile)
+    }
+    open(trip.name + " · 手账", [prize, boards, syncBar(),
+      group(btn("回月光旅程", () => travel()), btn("回到旅程", returning, "action"))], "journal", returning)
+  }
+  function previewTray(lv) {
+    const canvas = el("canvas", "shape-preview")
+    canvas.width = canvas.height = 220
+    Art.frame(canvas, lv)
+    canvas.setAttribute("aria-label", lv.size + "×" + lv.size + " " + lv.shape)
+    return canvas
+  }
   function book() {
+    if (trip) return festivalBook()
     const intro = el("div", "journal-intro")
     const title = el("div")
     title.append(el("strong", "", progress.rank), el("div", "", "主线 " + progress.completed + "/18　支线 " + progress.count(sides) + "/8"))
@@ -143,7 +175,7 @@ function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectL
   }
   function order() {
     const id = selected, lv = level(id), stop = stations[id]
-    const [key, tip] = Journey.lessons[id]
+    const [key, tip] = lv.help ?? Journey.lessons[id]
     const resume = active && game.level === id
     const locked = !resume && !progress.opened(id)
     const card = el("section", "travel-order")
@@ -153,6 +185,7 @@ function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectL
     title.append(el("small", "", (stop.side ? "支线 · " : "") + orderName(id) + "　" + names[lv.guest]),
       el("h3", "", lv.name))
     head.append(icon(12 + lv.guest, 300), title)
+    if (trip) head.append(previewTray(lv))
     if (best[id]) head.append(stars(best[id]))
     const wish = el("p", "travel-wish", Art.line(id))
     const goals = el("div", "travel-goals")
@@ -175,7 +208,7 @@ function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectL
     const footer = el("div", "travel-footer")
     if (locked) {
       const next = progress.next
-      footer.append(el("small", "", "先完成" + name(next)), btn("去第 " + (stations[next].order + 1) + " 关", () => jump(next), "action"))
+      footer.append(el("small", "", "先完成" + name(next)), btn("去第 " + (stations[next].order + 1) + (trip ? " 站" : " 关"), () => jump(next), "action"))
     } else {
       if (!resume) {
         const mode = el("label"), check = el("input")
@@ -186,7 +219,7 @@ function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectL
         footer.append(mode)
       }
       const label = resume ? game.status === "lost" ? "查看这一炉" : "接着烤" :
-        best[id] ? "再烤一炉" : stop.side ? "挑战支线" : id === 0 ? "开始旅程" : "接单出发"
+        best[id] ? "再烤一炉" : stop.side ? "挑战支线" : trip ? "出发烘焙" : id === 0 ? "开始旅程" : "接单出发"
       footer.append(btn(label, start, "action"))
     }
     card.append(head, wish, summary, goals, el("p", "travel-hint", tip), tutorial, footer)
@@ -227,20 +260,23 @@ function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectL
   }
   function openMap() {
     const region = stations[selected].region, route = routes[region]
+    const tripTotal = trip?.main.length
     const shell = el("div", "travel")
     shell.dataset.land = route.art
     const top = el("div", "travel-bar")
     const logo = document.querySelector(".logo").cloneNode()
     logo.className = "travel-logo"
     const journal = btn("", book, "travel-journal")
-    journal.append(el("span", "", "手账"), el("small", "", progress.seals.filter((s) => s.earned).length + "/6"))
+    journal.append(el("span", "", "手账"), el("small", "", trip ? progress.completed + "/" + tripTotal : progress.seals.filter((s) => s.earned).length + "/6"))
     const badge = el("div", "travel-rank")
-    badge.append(Art.sprite(2, 110, false, MoonThemes.classic), el("strong", "", String(progress.stars)), el("span", "", progress.rank))
+    badge.append(Art.sprite(2, 110, false, MoonThemes.classic), el("strong", "", String(progress.stars)), el("span", "", trip ? trip.name : progress.rank))
     const themes = btn("", () => wardrobe(returning), "round dress")
     themes.setAttribute("aria-label", "主题与音乐")
     themes.title = "主题与音乐"
     themes.append(Art.sprite(1, 96), el("span", "", "主题"))
-    top.append(logo, badge, themes, journal, btn("自由选关", () => selectLevel(returning), "alt travel-free"))
+    const exit = trip ? btn("回主线", () => travel(), "alt travel-home") :
+      btn("自由选关", () => selectLevel(returning), "alt travel-free")
+    top.append(logo, badge, themes, journal, exit)
     const map = el("section", "trail")
     const img = el("img", "trail-art")
     img.src = window.moonArt?.[route.art] ?? "art/trail-" + route.art + ".webp"
@@ -254,15 +290,20 @@ function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectL
       return button
     }
     const label = el("div", "land-title")
-    label.append(el("small", "", "第" + "一二三"[region] + "章"), el("strong", "", route.name))
-    nav.append(arrow(-1), label, arrow(1))
-    map.setAttribute("aria-label", route.name + " · " + chapters[region].name)
+    if (trip) {
+      label.append(el("small", "", trip.name), el("strong", "", trip.title))
+      nav.append(label)
+    } else {
+      label.append(el("small", "", "第" + "一二三"[region] + "章"), el("strong", "", route.name))
+      nav.append(arrow(-1), label, arrow(1))
+    }
+    map.setAttribute("aria-label", trip ? trip.name + " · " + trip.title : route.name + " · " + chapters[region].name)
     map.append(img, trail(route), nav)
     const stops = []
     function choose(id) {
       selected = id
       for (const mark of stops) {
-        const picked = +mark.dataset.station === id
+        const picked = mark.dataset.station === String(id)
         mark.setAttribute("aria-pressed", picked)
       }
       shell.querySelector(".travel-order")?.remove()
@@ -293,8 +334,20 @@ function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectL
       stops.push(mark)
     }
     const footer = el("div", "trail-count")
-    footer.append(el("span", "", "主线 " + progress.count(route.main) + "/6"),
-      el("span", "", "支线 " + progress.count(route.side) + "/" + route.side.length))
+    if (trip) {
+      footer.append(el("span", "", "点亮 " + progress.completed + "/" + tripTotal),
+        el("span", "", "★ " + progress.stars + "/" + tripTotal * 3))
+    } else {
+      footer.append(el("span", "", "主线 " + progress.count(route.main) + "/6"),
+        el("span", "", "支线 " + progress.count(route.side) + "/" + route.side.length))
+      const special = MoonFestivals.all.find((t) => MoonThemes.choose("auto").id === t.theme) ?? MoonFestivals.all[0]
+      const entrance = btn("", () => travel(special), "festival-link")
+      const skin = MoonThemes.choose(special.theme)
+      entrance.append(Art.sprite(4, 120, false, Art.available(skin) ? skin : MoonThemes.classic),
+        el("strong", "", special.name), el("b", "", "›"))
+      entrance.setAttribute("aria-label", special.name)
+      map.append(entrance)
+    }
     map.append(footer)
     shell.append(top, map)
     choose(selected)
@@ -313,8 +366,9 @@ function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectL
       e.preventDefault()
       change(e.key === "ArrowRight" ? 1 : -1)
     }
-    open("月光旅程", [shell], "journey")
+    open(trip?.name ?? "月光旅程", [shell], "journey")
     shell.querySelector('[aria-pressed="true"]').focus({ preventScroll: true })
   }
-  openMap()
+  if (trip && showBook) festivalBook()
+  else openMap()
 }

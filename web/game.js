@@ -8,16 +8,23 @@ const Game = (() => {
   let g, board, busy = false, selected = -1, tool = "", pointer, hintTimer, tipTimer, aiRun, hint
   let store, best, customRecipes, cards, sound, audio, lastOrder, lessons, seen, queue = []
   let player, authState, refreshing, checkReturn = false
+  const tripKey = "moon-match.journey.current.v1"
+  let trip, library, holidaySkin
+  try { trip = B.festivals.find(sessionStorage.getItem(tripKey)) } catch {}
+  holidaySkin = trip?.theme
   const practiceKey = "moon-match.practice-return.v1"
   const history = []
   let drill, lastPractice
   const pieces = []
-  const level = () => B.levels[g.level]
+  const level = () => B.catalog[g.level]
+  const starIndex = (id) => B.catalog[id].index ?? id
   const { chapters, chapterOf } = Journey
   let sheetBack, guided, firstWin
-  const orderNumber = (i) => i - chapterOf(i).first + 1 + (B.levels[i].cream ? 12 : B.levels[i].moons ? 6 : 0)
+  const orderNumber = (i) => B.catalog[i].festival ? starIndex(i) + 1 :
+    i - chapterOf(i).first + 1 + (B.levels[i].cream ? 12 : B.levels[i].moons ? 6 : 0)
   const orderName = (i) => {
-    const n = orderNumber(i), lv = B.levels[i]
+    const n = orderNumber(i), lv = B.catalog[i]
+    if (lv.festival) return "第 " + n + " 站"
     if (lv.cover && !lv.cream) return (lv.midnight ? "特训 " : "试烤 ") + n
     return "第 " + n + " 关"
   }
@@ -29,7 +36,11 @@ const Game = (() => {
   }
   function save() {
     if (drill) return
-    warn(store.write({ stars: best, sound, recipes: customRecipes, cards, game: g, lessons, seen: [...seen] }))
+    const shared = { sound, recipes: customRecipes, cards, lessons, seen: [...seen] }
+    if (!trip) return warn(store.write({ stars: best, game: g, ...shared }))
+    const profile = library.book()
+    const issue = store.write({ stars: best, game: g })
+    warn(issue || profile.write({ ...profile.data, ...shared }))
   }
   const ambience = MoonThemes.read()
   let costume, playMusic, interacted = false, lastVolume = ambience.volume || 40
@@ -288,7 +299,7 @@ const Game = (() => {
     tray.style.setProperty("--n", board.n)
     if (lv.belt) tray.append(Art.rail(lv))
     if (lv.lanes) for (const i of board.cells) {
-      if (!lv.live[i] || lv.live[i + board.n]) continue
+      if (!lv.live[i] || lv.live[i + board.n] || lv.festival && !lv.lanes.includes(board.col(i))) continue
       const basket = place(el("span", "basket"), i, board)
       basket.append(icon(B.BASKET, 100))
       tray.append(basket)
@@ -379,7 +390,7 @@ const Game = (() => {
   }
   function stamps(tray, game, fresh = []) {
     const board = B.board(game)
-    const moons = B.levels[game.level].moons
+    const moons = B.catalog[game.level].moons
     if (!moons) return
     tray.querySelectorAll(".stamp").forEach((item) => item.remove())
     for (const i of moons) {
@@ -451,7 +462,10 @@ const Game = (() => {
     timer(grid, pieces, g.oven?.at, g.oven?.left)
     stamps(grid, g)
     document.body.classList.toggle("practicing", !!drill)
-    $("#levels").lastChild.textContent = drill ? "返回" : "选关"
+    $("#levels").lastChild.textContent = drill ? "返回" : trip ? "主线" : "选关"
+    $("#levels").title = drill ? "返回原局" : trip ? "回到月光旅程" : "选关"
+    $("#levels").setAttribute("aria-label", $("#levels").title)
+    $("#journey").setAttribute("aria-label", trip?.name ?? "月光旅程")
     $("#cook").lastChild.textContent = drill ? "练习单" : "配方"
     $("#cook span").replaceChildren(drill ? Art.cream() : icon(18))
     $(".targets .sub").textContent = drill ? "本题目标" : "还需收集"
@@ -473,9 +487,9 @@ const Game = (() => {
   }
   function drawOrder() {
     $("#levelName").replaceChildren(
-      el("span", "ordinal", g.cover ? "" : "第 "),
-      g.cover ? orderName(g.level) : String(orderNumber(g.level)),
-      el("span", "ordinal", g.cover ? "" : " 关"),
+      el("span", "ordinal", g.cover && !trip ? "" : "第 "),
+      g.cover && !trip ? orderName(g.level) : String(orderNumber(g.level)),
+      el("span", "ordinal", trip ? " 站" : g.cover ? "" : " 关"),
       " · " + level().name,
     )
     $("#line").textContent = Art.line(g.level)
@@ -688,10 +702,10 @@ const Game = (() => {
     if (busy) return
     history.length = 0
     display(B.start(index, slow, g.recipe))
-    guided = travel && lessons && !best[index]
-    const intro = Lessons.intro(level())
+    guided = travel && lessons && !best[starIndex(index)]
+    const intro = level().help?.[0] ?? Lessons.intro(level())
     if (preview && preview === intro) seen.add(preview)
-    if (!discover(level().cream && !intro ? ["belt", "eggs", "oven", "cream"] : [intro])) save()
+    if (!discover(!trip && level().cream && !intro ? ["belt", "eggs", "oven", "cream"] : [intro])) save()
   }
   function openingHint() {
     if (!guided || locked() || drill || selected >= 0 || tool) return
@@ -701,10 +715,10 @@ const Game = (() => {
     if (g.level === 0) tip(g.used ? "牛奶向左滑 · 碰到粉色果酱，烤出夹心包" : "草莓向上滑 · 凑成一排铺果酱")
     if (g.level === 14) tip(g.used ? "草莓向右滑 · 一次点亮两枚月印" : "蓝莓向左滑 · 让果酱盖住两枚月印")
   }
-  function journey(focus) {
+  function journey(focus, showBook = false) {
     if (busy || drill) return
     journeyView({ el, btn, group, icon, stars, open, close, lesson, selectLevel, orderName, begin,
-      best, game: g, active: inProgress(g), focus, wardrobe })
+      best, game: g, active: inProgress(g), focus, wardrobe, trip, travel: switchJourney, syncBar, showBook })
   }
   function spark(i) {
     if (reduced.matches) return
@@ -1016,8 +1030,9 @@ const Game = (() => {
     }
     const previousOven = g.oven
     g = result.g
-    firstWin = !drill && g.status === "won" && !best[g.level]
-    if (!drill && g.status === "won") best[g.level] = Math.max(best[g.level], B.stars(g))
+    const index = starIndex(g.level)
+    firstWin = !drill && g.status === "won" && !best[index]
+    if (!drill && g.status === "won") best[index] = Math.max(best[index], B.stars(g))
     save()
     if (!drill && !g.slow) $("#moves").textContent = result.g.steps
     try {
@@ -1180,7 +1195,7 @@ const Game = (() => {
     const { a, b } = move
     const mouse = b == null && game.tiles[a] === 9
     const targets = frame?.hit.filter((i) => i !== a)
-    const lv = B.levels[game.level], nodes = []
+    const lv = B.catalog[game.level], nodes = []
     workshop(tray, lv)
     let runner
     for (const i of board.cells) {
@@ -1366,14 +1381,20 @@ const Game = (() => {
   }
   function settle(chime = true) {
     const chapter = chapterOf(g.level)
-    const win = g.status === "won", final = g.level !== 5 && g.level === chapter.first + chapter.count - 1
+    const win = g.status === "won", final = trip ? g.level === trip.main.at(-1) : g.level !== 5 && g.level === chapter.first + chapter.count - 1
     if (win && chime) [523, 659, 784, 1047].forEach((v, i) => note(v, .32, i * .11))
     const main = el("div", "result")
     main.append(icon(win && g.level === 5 ? 17 : level().guest + 12, 264))
     if (win) main.append(stars(B.stars(g)))
     main.append(el("h3", "", g.score + " 分 · " + g.got[10] + " 个夹心包"))
     main.append(el("p", "", win ? level().end : "还有一点没烤完。换成「慢慢烤」，就能接着这盘做，不限步数。"))
-    if (win) {
+    const route = trip && B.festivals.plan(trip, best)
+    if (win && trip) {
+      const stamp = el("div", "travel-result")
+      stamp.append(icon(route.earned ? 2 : 4), route.earned ? "纪念章 · " + trip.reward :
+        "下一站 · " + B.catalog[route.next].name + "　" + route.completed + "/" + trip.main.length)
+      main.append(stamp)
+    } else if (win) {
       const progress = Journey.plan(best)
       const seal = firstWin && progress.seals.find((s) => s.earned && s.ids.includes(g.level))
       const branch = Journey.sides.find((i) => Journey.stations[i].parent === g.level && !best[i] && progress.opened(i))
@@ -1385,7 +1406,9 @@ const Game = (() => {
       main.append(stamp)
     }
     const next = win
-      ? btn(final ? "查看关卡" : g.level === 5 ? "双子早餐会" : "下一关", final ? selectLevel : () => begin(g.level === 5 ? chapters[1].first : g.level + 1, g.slow))
+      ? trip ? btn(route.earned ? "回月光旅程" : "下一站",
+        () => route.earned ? switchJourney() : begin(route.next, g.slow, true))
+      : btn(final ? "查看关卡" : g.level === 5 ? "双子早餐会" : "下一关", final ? selectLevel : () => begin(g.level === 5 ? chapters[1].first : g.level + 1, g.slow))
       : btn("继续慢慢烤", () => {
         g.slow = true
         g.status = "playing"
@@ -1395,28 +1418,31 @@ const Game = (() => {
       }, "action")
     const replay = btn("再烤一炉", () => begin(g.level, g.slow))
     if (g.oven?.burnt && win) main.append(el("p", "note", "烤糊了 " + g.oven.burnt + " 只牛角包 · 本关最多少一星，保留通关星"))
-    const ending = level().cream ? "晨光早餐出炉！" : level().moons ? "双子早餐会 · 一人一半" : level().midnight ? "特训完成！" : "试烤成功！"
+    const ending = trip ? trip.title + " · 全部点亮" : level().cream ? "晨光早餐出炉！" : level().moons ? "双子早餐会 · 一人一半" : level().midnight ? "特训完成！" : "试烤成功！"
     open(win ? (g.level === 5 ? "三个面包的秘密" : final ? ending : "订单完成！") : "烤箱歇一歇", [
-      main, ...(win ? [btn("继续旅程", () => journey(), "action travel-continue")] : []),
-      ...(win && g.level === 19 ? [btn("前往回转烘焙坊", () => begin(20, g.slow))] : []), practiceLink(),
-      group(...(final && win ? [replay, next] : [btn("选关", selectLevel), replay, next])),
+      main, ...(win ? [btn(trip && route.earned ? "查看纪念章" : "继续旅程", () => journey(undefined, trip && route.earned), "action travel-continue")] : []),
+      ...(win && g.level === 19 ? [btn("前往回转烘焙坊", () => begin(20, g.slow))] : []), ...(trip ? [] : [practiceLink()]),
+      group(...(trip ? [btn(trip.name, () => journey(g.level)), replay, next] :
+        final && win ? [replay, next] : [btn("选关", selectLevel), replay, next])),
     ], "result")
   }
   function summary(data) {
+    if (trip) return trip.name + " · 点亮 " + data.stars.filter(Boolean).length + "/" + trip.main.length
     return data.stars.filter(Boolean).length + " 关 · " + data.recipes.length + " 份配方 · " + data.cards.length + " 道收藏"
   }
   function claimPanel(candidate) {
     const account = store.data
     const source = candidate.data
     const target = player.user + " @ " + player.zone
-    const note = el("p", "note", "合并星级、教学和收藏，保留账号设置。若两边都有棋局，可再选一盘。原记录仍保存在本机。")
+    const note = el("p", "note", trip ? "合并这条节日旅程的星级。两边都有订单时可以选一盘继续，主线订单独立保留。" :
+      "合并星级、教学和收藏，保留账号设置。若两边都有棋局，可再选一盘。原记录仍保存在本机。")
     open("带入" + candidate.label + "进度？", [
       el("strong", "", target), el("p", "", "账号已有 " + summary(account)),
       el("strong", "", candidate.label), el("p", "", summary(source)),
       ticket(source.game), note,
       group(btn("用账号进度", () => welcome()), btn("确认合并", () => {
         if (!store.claim(candidate)) {
-          note.textContent = "记录已变化或无法保存，请回到选关页重新检查。"
+          note.textContent = "记录已变化或无法保存，请重新检查同步状态。"
           return
         }
         history.length = 0
@@ -1475,16 +1501,17 @@ const Game = (() => {
   function safeToSync() {
     return !g || !busy && !drill && !aiRun && !pointer && !tool && selected < 0 &&
       (!sheet.open || ["levels", "resume", "result", "journey"].includes(sheet.dataset.kind) ||
-        !player && ["postHome", "recipes", "practice"].includes(sheet.dataset.kind))
+        trip && sheet.dataset.kind === "journal" || !player && ["postHome", "recipes", "practice"].includes(sheet.dataset.kind))
   }
   function synced(updated) {
     if (!g) return
     if (player && !player.active) return leaveAccount()
     if (store.warning) warn(store.warning)
     updateSyncBar()
+    const journalOpen = trip && sheet.open && sheet.dataset.kind === "journal"
     if (checkReturn && store.ready && safeToSync()) {
       checkReturn = false
-      welcome(true)
+      welcome(true, journalOpen ? () => journey(undefined, true) : undefined)
       return
     }
     if (!updated) return
@@ -1497,14 +1524,16 @@ const Game = (() => {
     if (!BakerySync.equal(game, g)) {
       history.length = 0
       display(game)
-      if (inProgress(game)) resume()
-      else if (mapOpen) journey()
-      else tip("已接上另一台设备的烤盘")
-    } else if (levelsOpen) selectLevel()
-    else if (mapOpen) journey()
+      if (!journalOpen) {
+        if (inProgress(game)) return resume()
+        if (!mapOpen) return tip("已接上另一台设备的烤盘")
+      }
+    }
+    if (journalOpen || mapOpen) journey(undefined, !!journalOpen)
+    else if (levelsOpen) selectLevel()
   }
   function chooseRun(data) {
-    const nodes = [el("p", "note", "几台设备走出了不同的棋。星星、配方和收藏已合并，选好后只保留一盘进度。")]
+    const nodes = [el("p", "note", trip ? "几台设备走出了不同的节日订单。星星已合并，请选一盘接着烤。主线订单独立保留。" : "几台设备走出了不同的棋。星星、配方和收藏已合并，选好后只保留一盘进度。")]
     data.choices.forEach((game, index) => {
       const caption = game.status === "won" ? "已完成" : game.status === "lost" ? "已结束" : "已走 " + game.used + " 步"
       nodes.push(ticket(game, true), btn("保留第 " + (index + 1) + " 盘 · " + caption, () => {
@@ -1520,6 +1549,7 @@ const Game = (() => {
   }
   function selectLevel(back) {
     if (busy) return
+    if (trip) return journey()
     const box = el("div", "choices"), slow = el("input"), switcher = el("label")
     const tabs = el("nav", "chapters"), total = el("strong", "extra-title")
     tabs.setAttribute("aria-label", "切换章节")
@@ -1979,14 +2009,14 @@ const Game = (() => {
     open("本店配方", nodes, "recipes")
     if (draft) input.scrollIntoView({ block: "center" })
   }
-  function applyTheme() {
-    const wanted = MoonThemes.choose(ambience.choice)
+  function applyTheme(redraw = true) {
+    const wanted = MoonThemes.choose(holidaySkin ?? ambience.choice)
     const skin = Art.available(wanted) ? wanted : MoonThemes.classic
     if (costume === skin) return
     costume = skin
     Art.use(skin)
     $("#themes").replaceChildren(icon(skin.badge, 96))
-    if (g) draw()
+    if (g && redraw) draw()
     updateMusic()
   }
   function wardrobe(back) {
@@ -2010,7 +2040,7 @@ const Game = (() => {
       refresh()
     }, "alt unmute")
     function refresh() {
-      follow.checked = ambience.choice === "auto"
+      follow.checked = !holidaySkin && ambience.choice === "auto"
       for (const node of list.children) node.setAttribute("aria-pressed", node.dataset.skin === costume.id)
       title.textContent = "♫  " + costume.song
       slider.value = ambience.volume
@@ -2019,6 +2049,7 @@ const Game = (() => {
       unmute.hidden = sound
     }
     function choose(choice) {
+      holidaySkin = null
       ambience.choice = choice
       MoonThemes.write(ambience)
       applyTheme()
@@ -2050,7 +2081,11 @@ const Game = (() => {
     }
     music.append(title, toggle, slider, output)
     refresh()
-    open("主题与音乐", [list, calendar, music, unmute, btn(back ? "回到旅程" : "接着烤", close, "action")], "wardrobe", back)
+    const trips = drill ? [] : B.festivals.all.filter((item) => item !== trip)
+      .map((item) => btn(item.name, () => switchJourney(item)))
+    if (trip) trips.push(btn("回月光旅程", () => switchJourney()))
+    open("主题与音乐", [list, calendar, music, unmute,
+      group(...trips, btn(back ? "回到旅程" : "接着烤", close, "action"))], "wardrobe", back)
   }
   $("#themes").onclick = () => wardrobe()
   function volume() {
@@ -2067,7 +2102,7 @@ const Game = (() => {
   }
   $("#sound").onclick = toggleSound
   $("#journey").onclick = () => journey()
-  $("#levels").onclick = () => drill ? leavePractice() : selectLevel()
+  $("#levels").onclick = () => drill ? leavePractice() : trip ? switchJourney() : selectLevel()
   $("#reset").onclick = () => drill ? retryPractice() : restart()
   $("#help").onclick = () => drill ? practiceInfo() : rules()
   $("#cook").onclick = () => drill ? practiceInfo() : cook()
@@ -2078,7 +2113,7 @@ const Game = (() => {
       sessionStorage.removeItem(loginKey)
       const p = JSON.parse(raw)
       if (player && Number.isFinite(p.time) && p.time <= Date.now() && Date.now() - p.time < 15 * 60000 &&
-        typeof p.draft === "string" && p.draft.length <= 100 && BakerySave.validGame(p.game) &&
+        typeof p.draft === "string" && p.draft.length <= 100 && BakerySave.validGame(p.game, trip) &&
         p.game.status === "playing") return p
     } catch {}
   }
@@ -2086,7 +2121,7 @@ const Game = (() => {
     return game.status !== "won" && (game.used > 0 || !game.pin || !game.fold)
   }
   function ticket(game, preview = false) {
-    const lv = B.levels[game.level]
+    const lv = B.catalog[game.level]
     const card = el("div", "ticket")
     const details = el("div")
     const targets = el("div", "progress")
@@ -2116,6 +2151,7 @@ const Game = (() => {
   }
   function preferences(data) {
     best = data.stars
+    if (trip) data = library.book().data
     lessons = data.lessons
     seen = new Set(data.seen)
     sound = data.sound
@@ -2135,7 +2171,7 @@ const Game = (() => {
     let draft
     checkReturn = !!player && !store.ready
     try {
-      const raw = store.ready && sessionStorage.getItem(practiceKey)
+      const raw = !trip && store.ready && sessionStorage.getItem(practiceKey)
       if (raw) {
         sessionStorage.removeItem(practiceKey)
         const d = JSON.parse(raw)
@@ -2164,11 +2200,12 @@ const Game = (() => {
     else if (reopen) reopen()
     else if (candidate) claimPanel(candidate)
     else if (inProgress(g)) resume()
-    else if (!store.warning && (data.game.status === "won" || g.level === 0)) journey()
+    else if (!store.warning && (trip || data.game.status === "won" || g.level === 0)) journey()
   }
   function openActivity() {
     if (!sheet.open) return
     const kind = sheet.dataset.kind
+    if (trip && kind === "journal") return () => journey(undefined, true)
     if (kind === "postHome") return office.home
     if (kind === "recipes") {
       const text = $("#content textarea").value
@@ -2189,9 +2226,49 @@ const Game = (() => {
     }
   }
   const waitFor = (ms) => new Promise((resolve) => setTimeout(() => resolve({ kind: "pending" }), ms))
+  function booksFor(account) {
+    let storage
+    try { storage = localStorage } catch {}
+    const books = new Map()
+    function book(route) {
+      if (books.has(route)) return books.get(route)
+      const next = BakerySync.open({
+        ...account, storage, trip: route, remote: route ? account?.journey(route) : account?.remote,
+        safe: () => store !== next || safeToSync(),
+        changed: (updated) => {
+          if (store === next) synced(updated)
+          else if (!route && trip && updated && library?.book() === next) preferences(store.data)
+        },
+      })
+      books.set(route, next)
+      return next
+    }
+    return {
+      book,
+      flush() { for (const item of books.values()) item.flush() },
+      dispose() { for (const item of books.values()) item.dispose() },
+    }
+  }
+  function switchJourney(route) {
+    if (busy || drill || route === trip) return
+    library.flush()
+    trip = route
+    holidaySkin = trip?.theme
+    try {
+      if (trip) sessionStorage.setItem(tripKey, trip.id)
+      else sessionStorage.removeItem(tripKey)
+    } catch {}
+    store = library.book(trip)
+    history.length = queue.length = 0
+    lastPractice = lastOrder = null
+    warn("")
+    applyTheme(false)
+    welcome(false, () => journey())
+    if (player) store.sync()
+  }
   function leaveAccount() {
     if (document.body.hidden) return
-    store.dispose()
+    library.dispose()
     aiRun?.abort()
     document.body.hidden = true
     location.reload()
@@ -2209,29 +2286,30 @@ const Game = (() => {
       authState = "waiting"
       return updateSyncBar()
     }
-    let storage
-    try { storage = localStorage } catch {}
-    const next = BakerySync.open({
-      ...account, storage, safe: safeToSync,
-      changed: (updated) => { if (store === next) synced(updated) },
-    })
+    const shelf = booksFor(account)
+    let next = shelf.book(trip)
     if (account) {
-      const first = next.sync()
+      const first = trip ? Promise.all([shelf.book().sync(), next.sync()]) : next.sync()
       if (initial) await Promise.race([first, waitFor(1500)])
       else await first
       if (!account.active) {
-        next.dispose()
+        shelf.dispose()
         return applyIdentity({ kind: "network" })
+      }
+      if (next !== shelf.book(trip)) {
+        next = shelf.book(trip)
+        next.sync()
       }
     }
     if (!initial && !safeToSync()) {
-      next.dispose()
+      shelf.dispose()
       authState = "waiting"
       return updateSyncBar()
     }
     const levelsOpen = sheet.open && sheet.dataset.kind === "levels"
     const reopen = openActivity()
-    store?.dispose()
+    library?.dispose()
+    library = shelf
     store = next
     player = account
     if (player) player.onChange = leaveAccount
@@ -2253,6 +2331,7 @@ const Game = (() => {
   }
   function retrySync() {
     store.retry()
+    if (trip) library.book().retry()
     if (authState === "waiting" && safeToSync()) refresh()
   }
   async function boot() {
@@ -2273,8 +2352,8 @@ const Game = (() => {
         window.addEventListener("online", recheck)
         window.addEventListener("focus", recheck)
         window.addEventListener("pageshow", (event) => { if (event.persisted) recheck() })
-        window.addEventListener("pagehide", () => store.flush())
-        document.addEventListener("visibilitychange", () => document.hidden ? store.flush() : recheck())
+        window.addEventListener("pagehide", () => library.flush())
+        document.addEventListener("visibilitychange", () => document.hidden ? library.flush() : recheck())
         window.addEventListener("offline", () => {
           authState = "network"
           updateSyncBar()

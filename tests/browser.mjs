@@ -192,6 +192,82 @@ async function holidays() {
   await p.close()
   console.log("节日换装、订单、小抄、续局不变、离线曲目、音量、总静音和切后台通过")
 }
+async function christmasJourney() {
+  const p = await page(1366, 768)
+  await load(p, standalone)
+  await p.click(pos(31))
+  await p.click(pos(24))
+  await ready(p)
+  const main = await state(p)
+  const map = ".travel[data-land=yule]"
+  const start = ".travel-footer .action"
+  await p.click("#themes")
+  await p.click('[data-skin="classic"]')
+  await p.click("#close")
+  await p.click("#journey")
+  await p.click(".festival-link")
+  await p.waitForSelector(map)
+  assert.equal(await p.getAttribute("body", "data-theme"), "christmas")
+  assert.equal(await p.locator(".station").count(), 6)
+  assert.equal(await p.locator(".station[data-state=locked]").count(), 5)
+  assert.ok(await p.locator(".trail-art").evaluate((img) => img.src.startsWith("data:image/webp;")))
+  await shot(p, "yule-map")
+  await p.locator(".station").last().click()
+  await p.click(".travel-lesson")
+  await p.click("#close")
+  await p.click(start)
+  assert.match(await p.innerText(".travel-guest"), /第一棵树/)
+  await p.click(start)
+  await ready(p)
+  for (let i = 0; i < 6; i++) {
+    const game = await state(p)
+    assert.equal(game.level, await p.evaluate((i) => MoonFestivals.all[0].main[i], i))
+    assert.equal(game.used, 0)
+    const count = await p.locator(".grid button").count()
+    assert.equal(count, game.tiles.filter((n) => n >= 0).length)
+    await shot(p, "yule-order-" + (i + 1))
+    let used = 0
+    while ((await state(p)).status === "playing" && used < 30) {
+      await p.evaluate(() => {
+        const { a, b } = Bakery.hint(Game.state)
+        for (const index of [a, b]) document.querySelector('[data-pos="' + index + '"]').click()
+      })
+      await ready(p)
+      used++
+      const now = await state(p)
+      assert.equal(now.used, used)
+      if (i === 0 && used === 2) {
+        await p.click("#levels")
+        assert.deepEqual(await state(p), main)
+        assert.equal(await p.getAttribute("body", "data-theme"), "classic")
+        await p.click(".travel-bar .dress")
+        await p.getByText("圣诞旅程", { exact: true }).click()
+        await p.click(start)
+        assert.deepEqual(await state(p), now)
+        await p.reload()
+        await ready(p)
+        await p.getByText("接着烤", { exact: true }).click()
+        assert.deepEqual(await state(p), now)
+      }
+    }
+    assert.equal((await state(p)).status, "won")
+    if (i < 5) {
+      await p.getByText("下一站", { exact: true }).click()
+      await ready(p)
+    }
+  }
+  await p.getByText("查看纪念章", { exact: true }).click()
+  await p.waitForSelector('.festival-prize[data-earned=true]')
+  assert.equal(await p.locator(".card .gold").count(), 18)
+  await shot(p, "yule-seal")
+  await p.getByText("回月光旅程", { exact: true }).click()
+  assert.deepEqual(await state(p), main)
+  await p.click(".travel-journal")
+  assert.match(await p.innerText("#content"), /0\/78/)
+  await p.close()
+  console.log("圣诞旅程六站交单、18 星、纪念章、离线续局与主线保护通过")
+}
+
 async function journey() {
   const p = await page(390, 844, { hasTouch: true, isMobile: true })
   const selected = (id) => p.locator('[data-station="' + id + '"][aria-pressed=true]')
@@ -1338,17 +1414,17 @@ function browserSession(user) {
   const data = { sub: user, exp: expires, appid: "moon-match.lurenpluto.bns.did" }
   return "test-session." + Buffer.from(JSON.stringify(data)).toString("base64url") + ".fixture"
 }
-function testBucket() {
+function testBucket(festivals = false) {
   const docs = new Map()
   return async function serve(route, user) {
     const req = route.request()
     const id = "user/moon-match.lurenpluto.bns.did/" + user + "/saves"
-    const key = "profile.json"
     const path = new URL(req.url()).pathname
+    const key = festivals && path.endsWith("/journeys/christmas-v1.json") ? "journeys/christmas-v1.json" : "profile.json"
     if (path !== "/bucket/v1/" + id + "/" + key) errors.push("unexpected save path " + path)
     const headers = req.headers()
     if (headers.authorization !== "Bearer " + browserSession(user)) errors.push("missing bucket session")
-    const head = docs.get(id)
+    const head = docs.get(path)
     if (req.method() === "GET") {
       if (!head) return route.fulfill({ status: 404, json: { error: "no_such_key" } })
       return route.fulfill({ headers: { "x-bucky-version": String(head.version) }, json: head.doc })
@@ -1359,7 +1435,7 @@ function testBucket() {
     }
     const version = (head?.version ?? 0) + 1
     if (req.postData().includes("test-session")) errors.push("session copied into save")
-    docs.set(id, { version, doc: req.postDataJSON() })
+    docs.set(path, { version, doc: req.postDataJSON() })
     return route.fulfill({ json: { version, bucket_id: id, key, obj_id: "test-object-" + version } })
   }
 }
@@ -1683,6 +1759,56 @@ async function loginRecovery() {
   await p.close()
   console.log("慢登录、访客确认、账号切换、缺档保护和恢复、受限身份、重试及重新联网通过")
 }
+async function festivalSync() {
+  const serve = testBucket(true)
+  const device = (width) => zonePage(width, "tester", (route) => serve(route, "tester"))
+  const a = await device(1200)
+  await a.click(pos(31))
+  await a.click(pos(24))
+  await ready(a)
+  const main = await state(a)
+  await a.click("#journey")
+  await a.click(".festival-link")
+  await a.waitForSelector(".travel[data-land=yule]")
+  await a.click(".travel-footer .action")
+  await ready(a)
+  const { a: from, b: to } = await a.evaluate(() => Bakery.hint(Game.state))
+  await a.click(pos(from))
+  await a.click(pos(to))
+  await ready(a)
+  const seasonal = await state(a)
+  assert.equal(seasonal.used, 1)
+  await a.click("#journey")
+  await a.click(".travel-journal")
+  await a.getByText("立即同步", { exact: true }).click()
+  await a.getByText("已同步到此 Zone", { exact: true }).waitFor()
+  const b = await device(390)
+  assert.deepEqual(await state(b), main)
+  await b.getByText("看旅程", { exact: true }).click()
+  await b.click(".festival-link")
+  await b.getByText("接着烤", { exact: true }).click()
+  assert.deepEqual(await state(b), seasonal)
+  await b.evaluate(() => {
+    const { a, b } = Bakery.hint(Game.state)
+    for (const i of [a, b]) document.querySelector('[data-pos="' + i + '"]').click()
+  })
+  await ready(b)
+  const advanced = await state(b)
+  assert.equal(advanced.used, 2)
+  await b.click("#journey")
+  await b.click(".travel-journal")
+  await b.getByText("立即同步", { exact: true }).click()
+  await b.getByText("已同步到此 Zone", { exact: true }).waitFor()
+  await a.getByText("立即同步", { exact: true }).click()
+  await a.waitForFunction(() => Game.state.used === 2)
+  assert.deepEqual(await state(a), advanced)
+  assert.equal(await a.getAttribute("#sheet[open]", "data-kind"), "journal")
+  await b.getByText("回月光旅程", { exact: true }).click()
+  assert.deepEqual(await state(b), main)
+  await b.close()
+  await a.close()
+  console.log("真实 WebSDK + 模拟用户桶，双设备主线和节日各自续玩通过")
+}
 async function syncGame() {
   const serve = testBucket()
   const device = (width) => zonePage(width, "tester", (route) => serve(route, "tester"))
@@ -1995,14 +2121,14 @@ try {
   await Promise.all([walkthrough(), extraTime()])
   await mobile()
   await journey()
-  await holidays()
+  await Promise.all([holidays(), christmasJourney()])
   await Promise.all([responsive(), continuation()])
   await Promise.all([guidance(), trials(), lucky()])
   await Promise.all([midnight(), breakfast(), workshop()])
   await Promise.all([practice(), workshopMotion()])
   await postcards()
   await onlinePost()
-  await syncGame()
+  await Promise.all([syncGame(), festivalSync()])
   await loginRecovery()
   await desktopSession()
   await lateSession()

@@ -13,6 +13,7 @@ import {
   sha,
   versionTag,
 } from "./pack.mjs"
+import MoonFestivals from "../web/festivals.js"
 import MoonThemes from "../web/themes.js"
 import { execFile } from "node:child_process"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
@@ -278,6 +279,7 @@ export async function probe(candidate, info, get = localHttps) {
     const [path, marker] of [
       ["/game.js", "const Game ="],
       ["/journey.js", "const Journey ="],
+      ["/festivals.js", "const MoonFestivals ="],
       ["/engine.js", "const Bakery ="],
       ["/save.js", "const BakerySave ="],
       ["/sync.js", appId],
@@ -305,7 +307,7 @@ export async function probe(candidate, info, get = localHttps) {
       throw Error("尚未读到游戏插画 " + path)
     }
   }
-  for (const key of ["trail-snow", "trail-morning", "trail-oven", ...MoonThemes.artwork]) {
+  for (const key of ["trail-snow", "trail-morning", "trail-oven", ...MoonFestivals.all.map((trip) => "trail-" + trip.art), ...MoonThemes.artwork]) {
     const path = "/art/" + key + ".webp"
     const image = await get(host, path)
     if (image.toString("ascii", 0, 4) !== "RIFF" || image.toString("ascii", 8, 12) !== "WEBP") {

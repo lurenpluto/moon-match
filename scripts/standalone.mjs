@@ -1,3 +1,4 @@
+import MoonFestivals from "../web/festivals.js"
 import MoonThemes from "../web/themes.js"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -10,7 +11,7 @@ const assets = Object.fromEntries(
 for (const key of MoonThemes.artwork) {
   assets[key] = "data:image/webp;base64," + readFileSync("web/art/" + key + ".webp").toString("base64")
 }
-for (const key of ["snow", "morning", "oven"]) {
+for (const key of ["snow", "morning", "oven", ...MoonFestivals.all.map((trip) => trip.art)]) {
   assets[key] = "data:image/webp;base64," + readFileSync("web/art/trail-" + key + ".webp").toString("base64")
 }
 const css = read("game.css")

@@ -64,7 +64,7 @@ const Bakery = (() => {
   names[19] = "糖丝"
   names[20] = "面粉霜"
   names.push("烘焙麻绳", "糖霜薄冰", "曲奇盒", "生面团", "月光糖晶球", "爆米花炸弹", "横披萨滚刀", "竖披萨滚刀", "月印", "云朵奶油", "月亮蛋", "收蛋篮", "牛角包")
-  const levels = [
+  const story = [
     {
       name: "初雪开炉",
       guest: 0,
@@ -296,7 +296,9 @@ const Bakery = (() => {
       end: "最后一篮早餐赶上了第一班邮车，整片森林都醒了。",
     },
   ]
-  for (const level of levels) {
+  const festivals = typeof module === "undefined" ? MoonFestivals : require("./festivals.js")
+  const levels = { ...story, ...festivals.catalog }
+  for (const level of Object.values(levels)) {
     level.size = (level.widths ?? level.mask).length
     const { n, cells, col, row } = layouts[level.size]
     if (level.loop) level.belt = circuit(n, level.loop)
@@ -839,7 +841,7 @@ const Bakery = (() => {
     ROPE, ICE, TIN, DOUGH, MOON, pending, coating, remaining, complete, kind, prizes,
     food,
     power,
-    levels,
+    levels: story, catalog: levels, festivals,
     recipes,
     effects,
     validRecipe,

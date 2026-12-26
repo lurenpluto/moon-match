@@ -59,6 +59,7 @@ const Chef = (() => {
     const player = {
       user, zone, did, check,
       remote: BakerySync.bucket(client, id, check),
+      journey: (trip) => BakerySync.bucket(client, id, check, trip),
       mail: MoonMailbox.connect({ user, zone, client, bucket, check }),
       get active() { return player === current },
     }

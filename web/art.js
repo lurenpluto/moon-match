@@ -8,7 +8,7 @@ const Art = (() => {
     document.body.dataset.theme = theme.id
   }
   const name = (id) => theme.names?.[id] ?? Bakery.names[id]
-  const line = (id) => theme.lines?.[id] ?? Bakery.levels[id].line
+  const line = (id) => theme.lines?.[id] ?? Bakery.catalog[id].line
   function words(text) {
     if (!theme.names) return text
     return text.replace(/草莓|牛奶|星星黄油|蓝莓|薄荷马卡龙|面粉(?!霜)/g, (food) => name(Bakery.names.indexOf(food)))
@@ -381,6 +381,41 @@ const Art = (() => {
     ["#ffd4be", "#f8b092", "#b75561", "#fff8db"],
     ["#fbe9ac", "#eec37b", "#af6735", "#fff8e5"],
   ]
+  function trim(c, lv) {
+    c.save()
+    c.lineCap = c.lineJoin = "round"
+    const stroke = (path, layers) => {
+      for (const [color, width, y = 0] of layers) {
+        c.save()
+        c.translate(0, y)
+        c.strokeStyle = color
+        c.lineWidth = width
+        c.stroke(path)
+        c.restore()
+      }
+    }
+    if (lv.trim === "snow") {
+      const arm = new Path2D("M210 525 Q95 480 48 374 M88 435 L28 419 M74 414 L91 368")
+      for (let i = 0; i < 2; i++) {
+        stroke(arm, [["#49202a", 32, 4], ["#90411e", 25], ["#dd8645", 16, -3], ["#ffc075", 5, -6]])
+        stroke(new Path2D("M27 404 Q53 402 68 415 M81 359 Q90 351 100 360"),
+          [["#89bed8", 20], ["#fffaf0", 15, -4]])
+        c.translate(1000, 0)
+        c.scale(-1, 1)
+      }
+    } else if (lv.trim === "sock") {
+      if (lv.mask[0].startsWith(".")) {
+        c.translate(1000, 0)
+        c.scale(-1, 1)
+      }
+      const ribbon = new Path2D("M630 149 C811 -73 924 163 620 211")
+      stroke(ribbon, [["#692121", 57, 4], ["#f8bd62", 49], ["#c51e37", 39], ["#f65454", 21, -6]])
+      c.setLineDash([9, 14])
+      stroke(ribbon, [["#ffdf97", 5]])
+    }
+    c.restore()
+  }
+  let treeStar
   function frame(canvas, lv, progress = 1) {
     const ctx = canvas.getContext("2d"), p = contour(lv.live)
     ctx.clearRect(0, 0, canvas.width, canvas.height)
@@ -393,6 +428,7 @@ const Art = (() => {
       g.addColorStop(1, b)
       return g
     }
+    if (lv.trim) trim(ctx, lv)
     const [light, dark, deep, rim] = (theme.colors ?? colors)[lv.hue]
     function layer(w, color, dy = 0) {
       ctx.save()
@@ -440,11 +476,22 @@ const Art = (() => {
     }
     layer(20, rim)
     layer(12, deep)
+    ctx.save()
     ctx.clip(p)
     ctx.fillStyle = gradient(light, dark)
     ctx.fillRect(0, 0, 1000, 1000)
     const { col, row, cells } = Bakery.layouts[lv.size]
     const unit = 900 / lv.size
+    if (lv.trim === "sock") {
+      ctx.fillStyle = "#fff6ddce"
+      ctx.fillRect(0, 0, 1000, 50 + 2 * unit)
+      ctx.save()
+      ctx.lineWidth = 6
+      ctx.setLineDash([14, 13])
+      ctx.strokeStyle = "#c95537"
+      ctx.strokeRect(0, 0, 1000, 50 + 2 * unit)
+      ctx.restore()
+    }
     ctx.fillStyle = "#fff8cf28"
     for (const i of cells) {
       if (i % 2 === 0) ctx.fillRect(50 + col(i) * unit, 50 + row(i) * unit, unit, unit)
@@ -456,6 +503,11 @@ const Art = (() => {
     if (lv.moons && canvas.id !== "frame") {
       const mark = moon("waiting")
       for (const i of lv.moons) ctx.drawImage(mark, 50 + col(i) * unit, 50 + row(i) * unit, unit, unit)
+    }
+    ctx.restore()
+    if (lv.trim === "pine") {
+      treeStar ??= sprite(2, 148, false, MoonThemes.classic)
+      ctx.drawImage(treeStar, 458, -7, 84, 84)
     }
     ctx.restore()
   }
