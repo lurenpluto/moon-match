@@ -16,6 +16,50 @@
 
 ## 最终提示词
 
+### 灯火团圆夜
+
+使用 Codex 内置 imagegen 绘制四张插画，转为 WebP 后随游戏分发。
+
+#### 春节年点
+
+[web/art/spring.webp](web/art/spring.webp)。参考圣诞点心图集的造型和质感，绘制两排六枚透明点心。切片坐标在 `web/themes.js`。
+
+```text
+Use case: stylized-concept. Draw a brand new Chinese Spring Festival pastry sprite sheet for our original cozy bakery puzzle game. Supplied image is the old winter set. Replace ALL six subjects with completely new Chinese New Year festival pastries specified below, match the old set's smooth colorful polished 2.5D storybook illustration, volume, tender textures, glossy edible glaze, rich golden-brown fine outline and very readable chunky silhouettes. Landscape 1536 x 1024 transparent PNG. Exactly 3 equal columns by 2 equal rows, each pastry centered in its square, with clear transparent padding on all sides between them. No ground, no drop shadows, no other objects. All six different, full front or slight high view, each should fill 83% of its cell, never touching a neighbor. These are functional little pieces seen at 44px. TOP ROW left to right: (1) bright crimson-red lucky money bag shaped bean paste bun gathered on top with a gold braided cord, one round golden coin with a square hole on front, no text. (2) very cute round white fluffy rabbit milk bun, two short upright pink ears, tiny brown eyes, smiling face, pink blush, tiny red plum flower at one ear. (3) gleaming bright golden yellow Chinese yuanbao sycee-shaped butter pastry, very recognizable broad boat with raised center dome and upswept ends. BOTTOM ROW left to right: (4) deep periwinkle PURPLE five-petal plum blossom taro shortcake seen from slightly above, distinct deep petal indentations, small cluster of gold stamens. (5) vibrant leaf GREEN plump triangular sweet rice dumpling neatly wrapped in overlapping jade bamboo leaves with a single thin golden bow tied around. (6) warm tangerine orange chubby Chinese tiger cub head shaped baked bun with little semicircle ears, cream muzzle, dark chocolate tiger stripes on the forehead, small smile. No text, glyphs, tile frames, cards or white outlines. True transparent alpha background.
+```
+
+#### 节日道具
+
+[web/art/spring-gifts.webp](web/art/spring-gifts.webp)。参考本次的春节年点图集，绘制汤圆、青花碗、对灯和玉兔花灯纪念章。
+
+```text
+Use case: stylized-concept. Make a second cute puzzle game sprite atlas to accompany this pastry atlas. A NEW square image with exactly FOUR original separate icons arranged as a neat 2x2 square grid, one centered in each equal quadrant, surrounded by an ample transparent margin. Match the dimensional polished Chinese Spring Festival bakery style with soft gloss and fine deep golden outlines. Upper left: one plump brilliant RED Chinese round paper lantern with simple subtle ribs, gold caps and tiny short golden tassel, luminous center with a gold five petal flower, no characters, high readability. Upper right: ONE pearl-white spherical smiling tangyuan Chinese dumpling with pink cheeks, dark sesame eyes, tiny pink flower mark to one side and three tiny black sesame seeds on top, presented alone without bowl, no ears, no body. Lower left: small rounded EMPTY porcelain soup bowl with a rich cobalt blue wave decoration on an ivory ceramic body, gilded lip, view from slightly above. Lower right: one glowing golden rabbit paper lantern for the festival prize, little rabbit in side profile with two long ears, a big red bow at its neck, embossed gold cloud patterns on its flank and tiny red wheels. Each object alone in its own cell, centered, preserve transparent gutters between and around them all. Big simple shapes and cheerful crisp colorful highlights. True alpha transparent background, no boxes, no text, no shadows or floors, no people. Square format 1024 x 1024.
+```
+
+#### 灯市地图
+
+[web/art/trail-fair.webp](web/art/trail-fair.webp)。灯市背景单独铺满地图。路线、站点和小动物由游戏绘制。
+
+```text
+Use case: illustration-story. Render a stunning original square full-bleed illustrated world map BACKGROUND for a cozy 2.5D Chinese bakery puzzle game. An enchanting Chinese Spring Festival night lantern market seen from high overhead like a miniature diorama. A HUGE empty open courtyard at its heart of softly illuminated deep rich teal-blue glistening flagstones with a faint circular carved plum blossom medallion flush with the ground and a few tiny fallen pink plum petals. No foreground obstructions! Keep the central 65% width and 72% height completely empty, smooth and quiet for overlaying six large game map tokens later. Landscape elements ONLY at the outer edges: Upper left an open traditional Chinese pastry shop with upturned dark teal tiled eaves, glowing amber windows, many plump glowing scarlet lanterns, round bamboo steamer baskets of buns and a little cloud of steam. Upper right a curving ancient arched stone bridge tucked at edge with lanterns and tiny river lights. A flowering pink plum bough curves in from the left edge. Lower left a cute smiling plush Chinese lion dance head in red, ivory and gold, big round eyes. Lower RIGHT corner a prominent luminous golden rabbit-shaped paper lantern sitting with small red festival paper lanterns, mandarin oranges, a few gold coins. Glowing red silk lantern strings along sides. Sumptuous warm luminous golden light against cool indigo and luminous jade night. Cozy magical, whimsical, nuanced glazes and painterly textures, appetizing, polished premium storybook mobile game production art. Balanced appealing composition with strong negative space. No text, NO lettering, NO user interface, NO markers, NO path, no people, no watermark. Square 1:1.
+```
+
+#### 年夜烤坊
+
+[web/art/spring-room.webp](web/art/spring-room.webp)。烤坊布景用于春节主题，烤盘轮廓、灯穗和点灯动作由游戏绘制。
+
+```text
+Use case: illustration-story. A premium cozy bakery shop interior for an original cute puzzle game, at Chinese Spring Festival in ancient Jiangnan, wide 3:2 landscape full-bleed illustration. Straight-on eye-level view across the smooth warm walnut bakery counter extending across bottom quarter of picture, a pattern of little golden clouds carved in its front. The stage for gameplay is the QUIET, OPEN middle 65% of the entire picture, mostly soft hazy warmly lit deep dark red wooden wall and distant unfocused shelves dimly backlit. Sumptuous decorations focus at extreme left and right edges. Framing the picture are richly lacquered scarlet posts, dark teal and gold carved lattice windows looking out at an indigo evening town lit by spots of warm gold with small exquisite fireworks in the distance. Large luminous ROUND RED ribbed silk lantern with gold tassel at upper left, sprays of pink plum blossoms and smaller matching lanterns upper right, delicate golden knots across topmost edge. Lower left edge of counter: steaming white tangyuan rice balls, one with cute bunny ears, in a small blue-and-white porcelain bowl. Lower RIGHT edge: a plump orange mandarin with green leaves, small stack of beautiful shiny golden sycee ingot shaped pastries and traditional red Chinese gift boxes. Center of table clear and empty. Extremely appealing hand-painted 2.5D storybook mobile game style, round edgelit forms, atmospheric light, beautifully rendered golden pastry textures, polished layered depth and just enough blur in the background. Warm cheerful glow crimson, jade, antique gold, dark plum, teal night sky. No signage, text, letters, glyphs, characters, logos, people, game elements or UI. Full bleed, no border.
+```
+
+#### 提灯过小桥
+
+用 Sound 生成原创器乐，剪辑并交叉淡化循环接点，导出约 54 秒的 [web/music/spring.mp3](web/music/spring.mp3)。
+
+```text
+Compose a completely original instrumental background loop for a cozy Chinese Spring Festival bakery puzzle game. Evening walk among glowing silk lanterns with a basket of warm buns. Lively but tender and unhurried, smiling, dancing rhythm, 4/4 around 106 BPM. A clear, sprightly pipa plays a new lilting pentatonic motif over gently rocking pizzicato strings, a warm guzheng answers it with little falling ornaments. A soft breathy dizi takes a contrasting bridge in its middle register. Round plucked bass, a discreet hand drum pulse, a few muted woodblock taps sparkle on the offbeats. Small acoustic chamber ensemble, warm stereo near-field sound. Leave space between phrases for game sounds. No voice, no crowds, no fireworks, no samples of existing tunes, no loud cymbals. Return to the opening texture in the last eight bars. Finish a bar on a light pickup that leads right into the first downbeat for continuous looping. Steady dynamics, no fade to silence.
+```
+
 ### 星铃雪夜
 
 以 `web/art/trail-snow.webp` 为风格参考，使用 Codex 内置 imagegen 生成不透明的方形冰湖背景，转换为 [web/art/trail-yule.webp](web/art/trail-yule.webp)。站点、路线和旅行中的小动物由游戏单独绘制。手账的纪念章取自湖岸右下角的雪橇。圣诞树顶星、雪人的积雪树枝和袜口挂环由 `web/art.js` 按烤盘形状绘制。

@@ -205,7 +205,25 @@ const BakerTips = ((B) => {
     } else if (info && B.catalog[g.level].belt?.includes(i)) {
       info.text += " 走一步，沿箭头转一格。"
     }
-    if (g.lit && info) {
+    const lv = B.catalog[g.level]
+    if (lv.lanterns && info) {
+      const pair = lv.lanterns.find((p) => p.includes(i))
+      const relays = info.action && B.play(g, info.action)?.frames.flatMap((f) => f.relays)
+      if (relays?.length) {
+        const wide = relays.some((r) => r.both)
+        info.badge = wide ? "双灯齐亮" : "对灯传火"
+        info.symbol = B.LANTERN
+        info.value = "点亮 " + relays.length + " 对"
+        info.text += wide ? " 这一手能让双灯一起亮，扫过整排！" : " 火花会飞到另一盏灯，炸开十字。"
+        info.breaks = relays.flatMap(({ from, to }) => [from, to])
+      } else if (pair && !g.lit.includes(pair[0])) {
+        const other = pair.find((j) => j !== i)
+        info.badge = "对灯待点"
+        info.breaks = [other]
+        info.text = "第 " + (B.board(g).col(other) + 1) + " 列是另一盏。消到任意一端就能传火，同时消到两端能扫整行。"
+      }
+    }
+    if (lv.moons && info) {
       const result = info.action && B.play(g, info.action)
       const stamps = result?.frames[0].stamps
       const ready = result ? B.pending(result.g) : []
@@ -239,7 +257,7 @@ const BakerTips = ((B) => {
       if (result?.frames.at(-1).rise) info.text += " 这手结束后面团会多一格。"
       if (cracks?.length) {
         info.text += cracks[0].layer === B.TIN ? " 能敲盒子一次。" : " 能解开 " + cracks.length + " 处覆盖。"
-        info.breaks = cracks.map((c) => c.i)
+        info.breaks = [...(info.breaks ?? []), ...cracks.map((c) => c.i)]
       }
     }
     return info

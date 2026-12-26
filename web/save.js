@@ -68,7 +68,10 @@ const BakerySave = ((B) => {
       (!g.slow && g.steps + g.used !== lv.steps) || (g.slow && ![0, lv.steps].includes(g.steps))
     ) return false
     if (!validCover(g, lv) || !validWorkshop(g, lv)) return false
-    if (lv.moons) {
+    if (lv.lanterns) {
+      if (!Array.isArray(g.lit) || new Set(g.lit).size !== g.lit.length ||
+        !g.lit.every((i) => lv.lanterns.some(([left]) => left === i)) || g.got[B.LANTERN] !== g.lit.length) return false
+    } else if (lv.moons) {
       if (!Array.isArray(g.lit) || new Set(g.lit).size !== g.lit.length ||
         !g.lit.every((i) => lv.moons.includes(i)) || g.lit.length !== g.got[B.MOON] ||
         g.lit.length && !g.got[10]) return false

@@ -68,6 +68,13 @@ async function holidays() {
   const p = await page(1366, 768)
   await p.addInitScript(() => {
     window.songs = []
+    const Player = window.Audio
+    window.Audio = class extends Player {
+      constructor(src) {
+        super(src)
+        window.recording = this
+      }
+    }
     const start = AudioBufferSourceNode.prototype.start
     const stop = AudioBufferSourceNode.prototype.stop
     AudioBufferSourceNode.prototype.start = function (...args) {
@@ -85,22 +92,43 @@ async function holidays() {
     await p.waitForFunction((id) => {
       const active = songs.filter((s) => !s.stopped)
       const s = active[0]
+      if (id === "spring") return active.length === 0 && window.recording?.loop && !recording.paused &&
+        recording.currentTime > 0 && Math.round(recording.duration) === 54
       return active.length === 1 && s.context.state === "running" && s.buffer.numberOfChannels === 2 &&
         Math.round(s.buffer.duration) === (id === "christmas" ? 69 : 74) &&
         s.buffer.getChannelData(0).subarray(0, 5000).some((x) => Math.abs(x) > .01)
     }, id)
   }
   await load(p, standalone, true)
-  const initial = await p.evaluate(() => new Date().getMonth() === 11 ? "christmas" : "classic")
+  const initial = await p.evaluate(() => MoonThemes.choose("auto").id)
   assert.equal(await p.getAttribute("body", "data-theme"), initial)
   assert.equal(await p.evaluate(() => songs.length), 0)
   await p.click(".travel-bar .dress")
   await playing(initial)
   assert.ok(await p.isChecked(".calendar input"))
+  await p.click(skin("spring"))
+  await playing("spring")
+  await shot(p, "spring-wardrobe")
+  assert.ok(await p.evaluate(() => recording.src.startsWith("data:audio/mpeg") && recording.volume === .4))
+  await p.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true })
+    document.dispatchEvent(new Event("visibilitychange"))
+  })
+  await p.waitForFunction(() => recording.paused)
+  await p.evaluate(() => {
+    delete document.hidden
+    document.dispatchEvent(new Event("visibilitychange"))
+  })
+  await playing("spring")
+  await p.locator("#music-volume").press("Home")
+  await p.waitForFunction(() => recording.paused)
+  await p.getByText("开音乐", { exact: true }).click()
+  await playing("spring")
   await p.click(skin("christmas"))
   await playing("christmas")
+  assert.ok(await p.evaluate(() => recording.paused))
   assert.equal(await p.getAttribute(skin("christmas"), "aria-pressed"), "true")
-  assert.equal(await p.locator(".samples canvas").count(), 12)
+  assert.equal(await p.locator(".samples canvas").count(), 18)
   assert.match(await p.innerText(".music-row"), /驯鹿来敲门/)
   await shot(p, "christmas-wardrobe")
   for (const [width, height] of [[320, 568], [390, 844], [568, 320]]) {
@@ -192,40 +220,96 @@ async function holidays() {
   await p.close()
   console.log("节日换装、订单、小抄、续局不变、离线曲目、音量、总静音和切后台通过")
 }
-async function christmasJourney() {
+async function springLights() {
+  const p = await page(390, 844, { reducedMotion: "no-preference", hasTouch: true, isMobile: true })
+  await load(p, standalone, true)
+  for (const [width, height] of [[320, 480], [568, 320], [390, 844]]) {
+    await p.setViewportSize({ width, height })
+    assert.ok(await p.evaluate(() => {
+      const rect = (selector) => document.querySelector(selector).getBoundingClientRect()
+      const left = rect("[data-trip=spring]"), right = rect("[data-trip=christmas]"), center = rect(".trail-count")
+      return left.right < center.left && center.right < right.left && left.left >= 0 && right.right <= innerWidth
+    }))
+  }
+  await shot(p, "fair-mobile-entry")
+  await p.tap("[data-trip=spring]")
+  await shot(p, "fair-mobile-map")
+  await p.tap(".travel-footer .action")
+  await ready(p)
+  assert.equal(await p.locator(".grid .lamp[data-state=waiting]").count(), 2)
+  await p.tap(pos(18))
+  await p.tap(pos(25))
+  await p.waitForSelector(".firelight")
+  await ready(p)
+  const spring = await state(p)
+  assert.deepEqual(spring.lit, [22])
+  assert.equal(await p.locator(".grid .lamp[data-state=lit]").count(), 2)
+  await shot(p, "fair-mobile-lit")
+  await p.tap("#themes")
+  await p.getByText("圣诞旅程", { exact: true }).tap()
+  await p.tap(".travel-footer .action")
+  await ready(p)
+  const hint = await p.evaluate(() => Bakery.hint(Game.state))
+  await p.tap(pos(hint.a))
+  await p.tap(pos(hint.b))
+  await ready(p)
+  const winter = await state(p)
+  assert.equal(winter.level, "christmas/pine")
+  assert.equal(winter.used, 1)
+  await p.tap("#themes")
+  await p.getByText("春节旅程", { exact: true }).tap()
+  await p.tap(".travel-footer .action")
+  assert.deepEqual(await state(p), spring)
+  await p.tap("#levels")
+  assert.equal((await state(p)).level, 0)
+  await p.tap("[data-trip=christmas]")
+  assert.deepEqual(await state(p), winter)
+  await p.close()
+  console.log("春节对灯动画、窄屏双入口和主线、圣诞、春节三盘切换通过")
+}
+
+async function holidayJourney(id) {
   const p = await page(1366, 768)
   await load(p, standalone)
   await p.click(pos(31))
   await p.click(pos(24))
   await ready(p)
   const main = await state(p)
-  const map = ".travel[data-land=yule]"
+  const trip = await p.evaluate((key) => MoonFestivals.find(key), id)
+  const map = ".travel[data-land=" + trip.art + "]"
   const start = ".travel-footer .action"
   await p.click("#themes")
   await p.click('[data-skin="classic"]')
   await p.click("#close")
   await p.click("#journey")
-  await p.click(".festival-link")
+  await p.click(".festival-link[data-trip=" + id + "]")
   await p.waitForSelector(map)
-  assert.equal(await p.getAttribute("body", "data-theme"), "christmas")
+  assert.equal(await p.getAttribute("body", "data-theme"), trip.theme)
   assert.equal(await p.locator(".station").count(), 6)
   assert.equal(await p.locator(".station[data-state=locked]").count(), 5)
   assert.ok(await p.locator(".trail-art").evaluate((img) => img.src.startsWith("data:image/webp;")))
-  await shot(p, "yule-map")
+  await shot(p, trip.art + "-map")
   await p.locator(".station").last().click()
   await p.click(".travel-lesson")
   await p.click("#close")
   await p.click(start)
-  assert.match(await p.innerText(".travel-guest"), /第一棵树/)
+  assert.ok((await p.innerText(".travel-guest")).includes(trip.boards[0].name))
   await p.click(start)
   await ready(p)
   for (let i = 0; i < 6; i++) {
     const game = await state(p)
-    assert.equal(game.level, await p.evaluate((i) => MoonFestivals.all[0].main[i], i))
+    assert.equal(game.level, trip.main[i])
     assert.equal(game.used, 0)
     const count = await p.locator(".grid button").count()
     assert.equal(count, game.tiles.filter((n) => n >= 0).length)
-    await shot(p, "yule-order-" + (i + 1))
+    await shot(p, trip.art + "-order-" + (i + 1))
+    if (id === "spring") {
+      assert.equal(await p.locator(".grid .lamp").count(), trip.boards[i].lanterns.length * 2)
+      if (trip.boards[i].lanes) {
+        assert.match(await p.getAttribute("#goal31", "aria-label"), /汤圆/)
+        assert.equal(await p.locator(".grid .basket").count(), trip.boards[i].lanes.length)
+      }
+    }
     let used = 0
     while ((await state(p)).status === "playing" && used < 30) {
       await p.evaluate(() => {
@@ -241,7 +325,7 @@ async function christmasJourney() {
         assert.deepEqual(await state(p), main)
         assert.equal(await p.getAttribute("body", "data-theme"), "classic")
         await p.click(".travel-bar .dress")
-        await p.getByText("圣诞旅程", { exact: true }).click()
+        await p.getByText(trip.name, { exact: true }).click()
         await p.click(start)
         assert.deepEqual(await state(p), now)
         await p.reload()
@@ -259,13 +343,14 @@ async function christmasJourney() {
   await p.getByText("查看纪念章", { exact: true }).click()
   await p.waitForSelector('.festival-prize[data-earned=true]')
   assert.equal(await p.locator(".card .gold").count(), 18)
-  await shot(p, "yule-seal")
+  await shot(p, trip.art + "-seal")
+  assert.match(await p.innerText(".festival-prize"), new RegExp(trip.reward))
   await p.getByText("回月光旅程", { exact: true }).click()
   assert.deepEqual(await state(p), main)
   await p.click(".travel-journal")
   assert.match(await p.innerText("#content"), /0\/78/)
   await p.close()
-  console.log("圣诞旅程六站交单、18 星、纪念章、离线续局与主线保护通过")
+  console.log(trip.name + "六站交单、18 星、纪念章、离线续局与主线保护通过")
 }
 
 async function journey() {
@@ -1420,7 +1505,7 @@ function testBucket(festivals = false) {
     const req = route.request()
     const id = "user/moon-match.lurenpluto.bns.did/" + user + "/saves"
     const path = new URL(req.url()).pathname
-    const key = festivals && path.endsWith("/journeys/christmas-v1.json") ? "journeys/christmas-v1.json" : "profile.json"
+    const key = festivals && /\/journeys\/(christmas|spring)-v1\.json$/.test(path) ? path.slice(path.lastIndexOf("/journeys/") + 1) : "profile.json"
     if (path !== "/bucket/v1/" + id + "/" + key) errors.push("unexpected save path " + path)
     const headers = req.headers()
     if (headers.authorization !== "Bearer " + browserSession(user)) errors.push("missing bucket session")
@@ -1759,7 +1844,7 @@ async function loginRecovery() {
   await p.close()
   console.log("慢登录、访客确认、账号切换、缺档保护和恢复、受限身份、重试及重新联网通过")
 }
-async function festivalSync() {
+async function festivalSync(id) {
   const serve = testBucket(true)
   const device = (width) => zonePage(width, "tester", (route) => serve(route, "tester"))
   const a = await device(1200)
@@ -1768,8 +1853,8 @@ async function festivalSync() {
   await ready(a)
   const main = await state(a)
   await a.click("#journey")
-  await a.click(".festival-link")
-  await a.waitForSelector(".travel[data-land=yule]")
+  await a.click(".festival-link[data-trip=" + id + "]")
+  await a.waitForSelector(".travel.holiday")
   await a.click(".travel-footer .action")
   await ready(a)
   const { a: from, b: to } = await a.evaluate(() => Bakery.hint(Game.state))
@@ -1785,7 +1870,7 @@ async function festivalSync() {
   const b = await device(390)
   assert.deepEqual(await state(b), main)
   await b.getByText("看旅程", { exact: true }).click()
-  await b.click(".festival-link")
+  await b.click(".festival-link[data-trip=" + id + "]")
   await b.getByText("接着烤", { exact: true }).click()
   assert.deepEqual(await state(b), seasonal)
   await b.evaluate(() => {
@@ -2121,14 +2206,17 @@ try {
   await Promise.all([walkthrough(), extraTime()])
   await mobile()
   await journey()
-  await Promise.all([holidays(), christmasJourney()])
+  await holidays()
+  await springLights()
+  await Promise.all([holidayJourney("christmas"), holidayJourney("spring")])
   await Promise.all([responsive(), continuation()])
   await Promise.all([guidance(), trials(), lucky()])
   await Promise.all([midnight(), breakfast(), workshop()])
   await Promise.all([practice(), workshopMotion()])
   await postcards()
   await onlinePost()
-  await Promise.all([syncGame(), festivalSync()])
+  await syncGame()
+  await Promise.all([festivalSync("christmas"), festivalSync("spring")])
   await loginRecovery()
   await desktopSession()
   await lateSession()

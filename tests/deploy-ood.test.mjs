@@ -437,6 +437,11 @@ test("验收当前消消乐首页、脚本、SDK、样式和游戏插画，拒�
     "/art/trail-morning.webp",
     "/art/trail-oven.webp",
     "/art/trail-yule.webp",
+    "/art/trail-fair.webp",
+    "/art/spring.webp",
+    "/art/spring-room.webp",
+    "/art/spring-gifts.webp",
+    "/music/spring.mp3",
   ]
   const assets = new Map()
   for (const path of paths) {

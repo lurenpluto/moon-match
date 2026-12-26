@@ -108,10 +108,15 @@ function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectL
     const prize = el("div", "festival-prize")
     prize.dataset.earned = progress.earned
     const stamp = el("span")
-    const picture = el("img")
-    picture.src = window.moonArt?.[trip.art] ?? "art/trail-" + trip.art + ".webp"
-    picture.alt = ""
-    stamp.append(picture)
+    if (trip.id === "spring") {
+      stamp.className = "rabbit-lamp"
+      stamp.append(Art.gift(3, 260))
+    } else {
+      const picture = el("img")
+      picture.src = window.moonArt?.[trip.art] ?? "art/trail-" + trip.art + ".webp"
+      picture.alt = ""
+      stamp.append(picture)
+    }
     const details = el("div")
     details.append(el("strong", "", trip.reward + (progress.earned ? " · 已点亮" : " · 待点亮")),
       el("p", "", progress.earned ? trip.letter : "每站获得一颗星，就能收到小动物的来信和这枚纪念章。"))
@@ -263,6 +268,7 @@ function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectL
     const tripTotal = trip?.main.length
     const shell = el("div", "travel")
     shell.dataset.land = route.art
+    if (trip) shell.classList.add("holiday")
     const top = el("div", "travel-bar")
     const logo = document.querySelector(".logo").cloneNode()
     logo.className = "travel-logo"
@@ -319,6 +325,7 @@ function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectL
       mark.style.left = x + "%"
       mark.style.top = y + "%"
       const biscuit = el("span", "biscuit")
+      if (trip?.id === "spring" && best[id]) mark.append(Art.gift(0, 104))
       if (side) biscuit.append(icon(id === 8 ? 17 : Lessons.book[Journey.lessons[id][0]][1][0]))
       else biscuit.textContent = order + 1
       mark.append(biscuit)
@@ -340,13 +347,15 @@ function journeyView({ el, btn, group, icon, stars, open, close, lesson, selectL
     } else {
       footer.append(el("span", "", "主线 " + progress.count(route.main) + "/6"),
         el("span", "", "支线 " + progress.count(route.side) + "/" + route.side.length))
-      const special = MoonFestivals.all.find((t) => MoonThemes.choose("auto").id === t.theme) ?? MoonFestivals.all[0]
-      const entrance = btn("", () => travel(special), "festival-link")
-      const skin = MoonThemes.choose(special.theme)
-      entrance.append(Art.sprite(4, 120, false, Art.available(skin) ? skin : MoonThemes.classic),
-        el("strong", "", special.name), el("b", "", "›"))
-      entrance.setAttribute("aria-label", special.name)
-      map.append(entrance)
+      for (const special of MoonFestivals.all) {
+        const entrance = btn("", () => travel(special), "festival-link")
+        entrance.dataset.trip = special.id
+        const skin = MoonThemes.choose(special.theme)
+        const badge = special.id === "spring" ? Art.gift(0, 120) : Art.sprite(4, 120, false, Art.available(skin) ? skin : MoonThemes.classic)
+        entrance.append(badge, el("strong", "", special.name.slice(0, 2)), el("span", "", special.name.slice(2)), el("b", "", "›"))
+        entrance.setAttribute("aria-label", special.name)
+        map.append(entrance)
+      }
     }
     map.append(footer)
     shell.append(top, map)

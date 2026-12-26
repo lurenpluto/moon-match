@@ -23,6 +23,9 @@ const Lessons = ((B) => {
     moon: ["点亮月印", [29], "先在紫色月牙上铺果酱，下一手消到这层酱的任意一格，整层酱下的月印都会点亮。左右折叠也能复烤！"],
     cream: ["奶油云朵", [30], "露出半边也算盖住了一整格。在旁边消除一次，或用设备扫过，就能把奶油抹开。"],
     belt: ["回转烤盘", [33, 30], "每走一步，金属轨道上的点心、奶油和果酱顺时针转一格。转出的组合也能消！免费工具不会转动烤盘。"],
+    lantern: ["对灯传火", [34], "同一排的两盏灯是一对。消到任一盏，另一盏就炸开十字。每对只传一次火，亮起金光就算完成。"],
+    together: ["双灯齐亮", [34, 34], "一轮消到一对灯，就会扫过整行！对称的点心相同时用左右折叠，或直接擀这一行。"],
+    tangyuan: ["汤圆入碗", [31, 32], "汤圆不能交换或炸掉。消除下方的点心，借对灯的火花化开奶油，让汤圆滚进青花碗。"],
     eggs: ["鸡蛋入篮", [31, 32], "鸡蛋不能交换，也不会被炸碎。消除它下面的点心，化开挡路的奶油，落到底就会自动收进篮子。"],
     oven: ["八步出炉", [33], "牛角包还剩八步！看它背后的食材，凑同色消除或用设备救它。免费工具不倒计时，烤糊整关最多少一星。"],
     sugar: ["糖丝小径", [19], "金色糖丝固定住食材。在它的上下左右消除一次，震断糖丝。再消食材才能收集。"],
@@ -38,6 +41,7 @@ const Lessons = ((B) => {
       found.add(pair.includes(8) ? "all" : pair.every((v) => v === 7) ? "burst" : pair.includes(7) ? "wide" : "cross")
     }
     for (const frame of result.frames) {
+      if (frame.relays?.some((r) => r.both)) found.add("together")
       if (frame.count) found.add("10")
       for (const [, id] of frame.gifts) found.add(String(id))
     }
@@ -63,7 +67,17 @@ const Lessons = ((B) => {
     }
     const [x, y] = book[key][1]
     const workshop = B.levels.findIndex((lv) => lv.lesson === key)
-    if (workshop >= 0) {
+    if (key === "lantern") {
+      game = B.start("spring/gate")
+      step(B.hint(game))
+    } else if (key === "together") {
+      game = B.start("spring/gold")
+      step({ tool: "x" })
+    } else if (key === "tangyuan") {
+      game = B.start("spring/bowl")
+      for (let i = 0; i < 3; i++) game = B.play(game, B.hint(game)).g
+      step(B.hint(game))
+    } else if (workshop >= 0) {
       game = B.start(workshop)
       if (key === "eggs") {
         step({ a: 35, b: 36 })

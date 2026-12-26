@@ -3,13 +3,17 @@
 const Art = (() => {
   const photos = {}
   let theme = MoonThemes.classic
-  function use(skin) {
+  let reunion = false
+  function use(skin, trip) {
+    reunion = trip?.id === "spring"
     theme = skin
     document.body.dataset.theme = theme.id
   }
-  const name = (id) => theme.names?.[id] ?? Bakery.names[id]
+  const name = (id) => reunion && +id === Bakery.EGG ? "芝麻汤圆" : reunion && +id === Bakery.BASKET ? "青花碗" :
+    theme.names?.[id] ?? Bakery.names[id]
   const line = (id) => theme.lines?.[id] ?? Bakery.catalog[id].line
   function words(text) {
+    if (reunion) text = text.replace(/月亮蛋|鸡蛋/g, "汤圆").replace(/收蛋篮|篮子/g, "青花碗").replaceAll("入篮", "入碗").replaceAll("进篮", "进碗")
     if (!theme.names) return text
     return text.replace(/草莓|牛奶|星星黄油|蓝莓|薄荷马卡龙|面粉(?!霜)/g, (food) => name(Bakery.names.indexOf(food)))
   }
@@ -204,7 +208,24 @@ const Art = (() => {
     const image = photos[theme.room] ?? (show ? photos.dawn : photos.night)
     if (!image.isConnected) document.querySelector(".back").replaceChildren(image)
   }
+  const giftClips = [[90, 39, 474, 617], [690, 117, 463, 452], [58, 764, 530, 429], [666, 633, 513, 571]]
+  function gift(index, size = 164) {
+    const sheet = photos["spring-gifts"]
+    if (!sheet) return sprite([2, 1, 10, 2][index], size)
+    const canvas = document.createElement("canvas")
+    canvas.width = canvas.height = size
+    canvas.setAttribute("aria-hidden", "true")
+    const c = canvas.getContext("2d")
+    const [x, y, w, h] = giftClips[index]
+    const scale = (index === 1 ? .87 : 1) * size / Math.max(w, h)
+    c.imageSmoothingQuality = "high"
+    c.drawImage(sheet, x, y, w, h, (size - w * scale) / 2, (size - h * scale) / 2, w * scale, h * scale)
+    return canvas
+  }
   function sprite(id, size = 164, overlay = false, skin = theme) {
+    if (id === Bakery.LANTERN) return gift(0, size)
+    if (reunion && id === Bakery.EGG) return gift(1, size)
+    if (reunion && id === Bakery.BASKET) return gift(2, size)
     if (id === Bakery.MOON) return moon("lit", size)
     if (id === 21) return connected(21, [true, true, true, true], size)
     const canvas = document.createElement("canvas")
@@ -394,7 +415,23 @@ const Art = (() => {
         c.restore()
       }
     }
-    if (lv.trim === "snow") {
+    if (lv.trim === "lantern") {
+      for (const x of [230, 770]) {
+        c.save()
+        c.translate(x, lv.size === 7 ? 766 : 815)
+        const cord = new Path2D("M0 0V110 M-15 180L-7 109 M0 180V110 M15 180L7 109")
+        stroke(cord, [["#71312b", 17], ["#ed3020", 10], ["#ffb947", 3]])
+        stroke(new Path2D("M0 72L20 90L0 108L-20 90Z"), [["#8f2623", 22], ["#ffd86c", 13], ["#ed6634", 6]])
+        c.restore()
+      }
+    } else if (lv.trim === "paper") {
+      for (let i = 0; i < 4; i++) {
+        const knot = new Path2D("M316 316L94 94 M57 133L133 57L209 133L133 209Z M35 103L103 35L170 103L103 170Z")
+        stroke(knot, [["#772531", 33, 4], ["#ffc16a", 28], ["#c7262e", 21], ["#ff6341", 8]])
+        c.translate(1000, 0)
+        c.rotate(Math.PI / 2)
+      }
+    } else if (lv.trim === "snow") {
       const arm = new Path2D("M210 525 Q95 480 48 374 M88 435 L28 419 M74 414 L91 368")
       for (let i = 0; i < 2; i++) {
         stroke(arm, [["#49202a", 32, 4], ["#90411e", 25], ["#dd8645", 16, -3], ["#ffc075", 5, -6]])
@@ -439,18 +476,19 @@ const Art = (() => {
       ctx.restore()
     }
     if (theme.lights) {
+      const spring = theme.id === "spring"
       layer(86, "#492420", 6)
       layer(80, "#8b2823", 4)
       layer(77, gradient("#ffeaab", "#db863e"), -2)
       layer(67, gradient("#f55946", "#ac1826"))
-      ctx.setLineDash([31, 31])
-      layer(66, gradient("#fffde7", "#ffe1bd"))
+      ctx.setLineDash(spring ? [5, 14, 5, 58] : [31, 31])
+      layer(66, spring ? "#ffcd63" : gradient("#fffde7", "#ffe1bd"))
       ctx.setLineDash([])
       layer(45, "#80302a")
-      layer(41, gradient("#398574", "#153f3c"))
+      layer(41, spring ? gradient("#ffd268", "#e28a30") : gradient("#398574", "#153f3c"))
       ctx.setLineDash([.1, 39])
       ctx.lineCap = "round"
-      layer(35, "#82bda0")
+      layer(35, spring ? "#a32a18" : "#82bda0")
       if (progress > 0) {
         ctx.save()
         ctx.beginPath()
@@ -464,7 +502,7 @@ const Art = (() => {
         ctx.restore()
       }
       ctx.setLineDash([])
-      layer(24, "#155747")
+      layer(24, spring ? "#871b23" : "#155747")
     } else {
       layer(86, "#5a281f", 6)
       layer(78, "#a3512a", 5)
@@ -505,7 +543,36 @@ const Art = (() => {
       for (const i of lv.moons) ctx.drawImage(mark, 50 + col(i) * unit, 50 + row(i) * unit, unit, unit)
     }
     ctx.restore()
-    if (lv.trim === "pine") {
+    if (lv.trim === "lantern") {
+      const width = lv.size === 7 ? 328 : 252
+      for (const y of [5, 937]) {
+        ctx.beginPath()
+        ctx.roundRect(500 - width / 2, y, width, 58, 22)
+        ctx.fillStyle = "#aa1d25"
+        ctx.fill()
+        ctx.lineWidth = 8
+        ctx.strokeStyle = "#ffcd63"
+        ctx.stroke()
+        ctx.strokeStyle = "#fff0a6"
+        ctx.lineWidth = 5
+        for (let i = -2; i <= 2; i++) {
+          ctx.save()
+          ctx.translate(500 + i * width / 5.5, y + 29)
+          ctx.rotate(Math.PI / 4)
+          ctx.strokeRect(-11, -11, 22, 22)
+          ctx.restore()
+        }
+      }
+    } else if (lv.trim === "ingot") {
+      const gold = sprite(2, 190, false, available(MoonThemes.choose("spring")) ? MoonThemes.choose("spring") : MoonThemes.classic)
+      for (const x of [165, 835]) {
+        ctx.save()
+        ctx.translate(x, 838)
+        ctx.rotate(x < 500 ? -.45 : .45)
+        ctx.drawImage(gold, -88, -88, 176, 176)
+        ctx.restore()
+      }
+    } else if (lv.trim === "pine") {
       treeStar ??= sprite(2, 148, false, MoonThemes.classic)
       ctx.drawImage(treeStar, 458, -7, 84, 84)
     }
@@ -616,5 +683,5 @@ const Art = (() => {
     canvas.setAttribute("aria-label", card.title + " · " + meta.guest + " · " + message)
     return canvas
   }
-  return { load, use, available, backdrop, name, words, line, sprite, cloud, rail, connected, frame, moon, morning, postcard, cream: () => photos.cream.cloneNode(), mailbox: () => photos.mailbox.cloneNode() }
+  return { load, use, available, backdrop, name, words, line, sprite, gift, cloud, rail, connected, frame, moon, morning, postcard, cream: () => photos.cream.cloneNode(), mailbox: () => photos.mailbox.cloneNode() }
 })()

@@ -93,8 +93,10 @@ const BakeryMusic = (() => {
 
   function player(context) {
     const tracks = new Map()
-    let source, gain, track, level
+    let source, gain, track, level, recording
     function stop() {
+      recording?.pause()
+      recording = null
       if (!source) return
       const at = context.currentTime
       gain.gain.setTargetAtTime(0, at, .038)
@@ -118,6 +120,18 @@ const BakeryMusic = (() => {
         track = null
         return stop()
       }
+      const file = MoonThemes.choose(id).music
+      if (file) {
+        if (track !== id) {
+          stop()
+          track = id
+          recording = new Audio(window.moonAudio?.[id] ?? file)
+          recording.loop = true
+        }
+        recording.volume = level
+        if (recording.paused) recording.play().catch(() => {})
+        return
+      }
       if (track === id) {
         gain?.gain.setTargetAtTime(level, context.currentTime, .035)
         return
@@ -133,6 +147,7 @@ const BakeryMusic = (() => {
         if (track === id) track = null
       })
     }
+    play.pause = () => recording?.pause()
     return play
   }
   return { render, player }

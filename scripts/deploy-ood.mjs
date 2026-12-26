@@ -314,6 +314,13 @@ export async function probe(candidate, info, get = localHttps) {
       throw Error("尚未读到游戏插画 " + path)
     }
   }
+  for (const { music } of MoonThemes.all) {
+    if (!music) continue
+    const data = await get(host, "/" + music)
+    if (data.length < 1024 || data.toString("ascii", 0, 3) !== "ID3" && !(data[0] === 255 && (data[1] & 224) === 224)) {
+      throw Error("尚未读到游戏音乐资源 " + music)
+    }
+  }
   return "https://" + host + "/"
 }
 

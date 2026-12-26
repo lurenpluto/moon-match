@@ -66,6 +66,7 @@ const Game = (() => {
   document.addEventListener("pointerup", unlock, true)
   document.addEventListener("keydown", unlock, true)
   function pauseAudio() {
+    playMusic?.pause()
     if (audio?.state === "running") audio.suspend().catch(() => {})
   }
   window.addEventListener("pagehide", pauseAudio)
@@ -133,8 +134,12 @@ const Game = (() => {
       ? "三消铺果酱 · " + (matchMedia("(hover:hover)").matches ? "悬停" : "长按") + "棋子看建议"
       : g.oven?.at >= 0
       ? "牛角包还剩 " + g.oven.left + " 步 · 和" + B.names[g.tiles[g.oven.at]] + "一起消"
+      : level().lanterns && g.lit.length < level().lanterns.length && !g.used
+      ? "消到挂灯格，给另一端传火 · 双灯齐亮扫整行"
       : level().lanes && g.tiles.includes(B.EGG)
       ? "消掉鸡蛋下方的点心 · 落到底就进篮"
+      : level().lanterns && g.lit.length < level().lanterns.length
+      ? "还有 " + (level().lanterns.length - g.lit.length) + " 对灯 · 消到红灯所在格"
       : level().belt
       ? "顺时针转一格 · 先消再转，免费工具不转"
       : level().moons
@@ -374,7 +379,7 @@ const Game = (() => {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")
     const path = document.createElementNS(svg.namespaceURI, "path")
     const x = board.col(i) * 100 + 20, end = board.col(j) * 100 + 20, y = board.row(i) * 100 + 80
-    svg.setAttribute("viewBox", "0 0 700 700")
+    svg.setAttribute("viewBox", "0 0 " + board.n * 100 + " " + board.n * 100)
     svg.classList.add("moon-link")
     path.setAttribute("d", "M" + x + " " + y + " Q" + ((x + end) / 2) + " " + (y - 125) + " " + end + " " + y)
     path.setAttribute("pathLength", "1")
@@ -388,7 +393,51 @@ const Game = (() => {
     ], 720)
     svg.remove()
   }
+  function hangLanterns(tray, game) {
+    const board = B.board(game)
+    tray.querySelectorAll(".lamp, .silk").forEach((node) => node.remove())
+    for (const [left, right] of B.catalog[game.level].lanterns) {
+      const lit = game.lit.includes(left)
+      if (!lit) {
+        const string = place(el("span", "silk"), left, board)
+        string.style.width = (right - left) * 100 / board.n + "%"
+        tray.append(string)
+      }
+      for (const i of [left, right]) {
+        const node = place(el("span", "lamp"), i, board)
+        node.dataset.state = lit ? "lit" : "waiting"
+        node.dataset.lamp = i
+        node.setAttribute("aria-hidden", "true")
+        node.append(icon(B.LANTERN, 96))
+        tray.append(node)
+        if (tray === grid) {
+          const desc = lit ? "对灯已亮" : "消到这里，可给同排第 " + (board.col(i === left ? right : left) + 1) + " 列传火"
+          pieces[i].setAttribute("aria-description", (game.jam.includes(i) ? "有果酱，" : "") + desc)
+        }
+      }
+    }
+  }
+  async function lightShow(f) {
+    const both = f.relays.some((r) => r.both)
+    tip(both ? "双灯齐亮 · 扫过整排！" : "对灯传火 · 十字花开！")
+    note(760, .22, 0, "triangle", 820)
+    note(1180, .36, .09, "sine", 1190)
+    if (both) note(1570, .35, .19, "triangle", 1640)
+    if (reduced.matches) return
+    await Promise.all(f.relays.map(async ({ from, to, both }) => {
+      const arc = place(el("span", "firelight"), from)
+      $("#effects").append(arc)
+      const dx = (board.col(to) - board.col(from)) * 100
+      await tween(arc, [{ transform: "none" }, { transform: "translate(" + dx / 2 + "%,-45%) scale(1.45)" },
+        { transform: "translateX(" + dx + "%)" }], 285)
+      arc.remove()
+      spark(to)
+      if (both) spark(from)
+      pairGlow(from, to)
+    }))
+  }
   function stamps(tray, game, fresh = []) {
+    if (B.catalog[game.level].lanterns) return hangLanterns(tray, game)
     const board = B.board(game)
     const moons = B.catalog[game.level].moons
     if (!moons) return
@@ -572,7 +621,7 @@ const Game = (() => {
     for (const k of g.cover?.[i] ? info.area : info.breaks ?? []) pieces[k].classList.add("contact")
     const head = el("div", "coach-name")
     const id = g.cover?.[i] === B.TIN ? 23 : g.tiles[i]
-    head.append(icon(id, 100), el("strong", "", Art.name(id)), el("small", "", info.badge))
+    head.append(icon(id, 100), el("strong", "", Art.name(id)), el("small", "", Art.words(info.badge)))
     const formula = el("div", "formula")
     if (info.pattern) formula.append(diagram(info.pattern, board))
     formula.append(el("span", "", Art.words(info.label)), el("span", "yields", "➜"))
@@ -651,7 +700,8 @@ const Game = (() => {
         return tip(option.label + "可亮印 · 再点提示看交换")
       }
       for (const i of hint.area) pieces[i].classList.add("guide")
-      tip(hint.rescue ? "从亮处消，能及时救出牛角包" :
+      tip(hint.relays?.length ? hint.relays.some((r) => r.both) ? "双灯齐亮能扫整行 · 再点看走法" : "这步能点亮 " + hint.relays.length + " 对灯 · 再点看走法" :
+        hint.rescue ? "从亮处消，能及时救出牛角包" :
         hint.eggs ? "从亮处消，能接住 " + hint.eggs + " 颗鸡蛋" :
         hint.stamps?.length ? "复烤亮起的交点 · 点亮 " + hint.stamps.length + " 枚月印" :
         hint.ready?.length ? "在亮处铺酱 · 能盖住 " + hint.ready.length + " 枚月印" :
@@ -676,7 +726,7 @@ const Game = (() => {
     grid.append(arrow)
     const way = BakerTips.direction(a, b)
     tip("第" + (board.row(a) + 1) + "行第" + (board.col(a) + 1) + "列的" + B.names[g.tiles[a]] +
-      "向" + way + "滑" + (hint.stamps?.length ? "，亮 " + hint.stamps.length + " 枚月印" :
+      "向" + way + "滑" + (hint.relays?.length ? "，点亮 " + hint.relays.length + " 对灯" : hint.stamps?.length ? "，亮 " + hint.stamps.length + " 枚月印" :
         hint.ready?.length ? "，给月印铺酱" : hint.cracks ? level().tin ? "，敲盒盖" : "，震开覆盖" : hint.rebake ? "，复烤！" : ""))
   }
   function later() {
@@ -900,6 +950,7 @@ const Game = (() => {
     for (const [index, f] of result.frames.entries()) {
       const batch = []
       if (previousOven) timer(grid, pieces, f.ovenBefore, previousOven.left)
+      if (f.relays?.length) await lightShow(f)
       await activate(f)
       const rollers = f.hit.filter((i) => [6, 11].includes(f.before[i]))
       if (rollers.length) await Promise.all(rollers.map((i) => roll(i, f.before[i] === 11)))
@@ -941,12 +992,13 @@ const Game = (() => {
       }
       if (!index) {
         sauce(f.jam ?? result.g.jam)
-        stamps(grid, result.g, f.stamps)
+        if (!f.relays) stamps(grid, result.g, f.stamps)
         if (f.stamps.length) {
           note(1319, .36, .12)
           note(1760, .45, .23)
         }
       }
+      if (f.relays && (!index || f.relays.length)) hangLanterns(grid, { ...g, lit: f.lit })
       drawGoals(f.got, f.score, f.cover)
       drawTiles(f.after)
       if (f.cracks.length) drawCover(f.cover, f.got)
@@ -1049,7 +1101,7 @@ const Game = (() => {
         }
       } else if (!discover(Lessons.discover(result, action)) && finished()) settle()
       else if (!sheet.open) {
-        if (!result.frames.some((f) => f.gifts.length || f.count || f.cracks.length || f.caught?.length || f.heat || f.ovenBefore >= 0 && f.ovenAfter < 0) && result.frames.length < 2) {
+        if (!result.frames.some((f) => f.gifts.length || f.count || f.cracks.length || f.relays?.length || f.caught?.length || f.heat || f.ovenBefore >= 0 && f.ovenAfter < 0) && result.frames.length < 2) {
           tip()
         }
         later()
@@ -1156,8 +1208,9 @@ const Game = (() => {
     tool = "fold"
     for (const axis of ["x", "y"]) {
       const b = $("#fold" + axis.toUpperCase()), pairs = B.fold(g, axis).length / 2
-      const light = g.lit && pairs && B.play(g, { tool: axis }).frames[0].stamps.length
-      b.textContent = (axis === "x" ? "左右" : "上下") + (light ? " · 亮" + light + "印" : " · " + pairs + " 对")
+      const preview = g.lit && pairs && B.play(g, { tool: axis }).frames[0]
+      const light = preview?.relays?.length || preview?.stamps?.length
+      b.textContent = (axis === "x" ? "左右" : "上下") + (light ? " · 亮" + light + (preview.relays ? "对灯" : "印") : " · " + pairs + " 对")
       b.disabled = !pairs
       b.onmousemove = b.onfocus = () => {
         if (pairs && foldAxis !== axis) aim(axis)
@@ -1243,6 +1296,12 @@ const Game = (() => {
       cookieBox(tray, lv, game.got[23])
       return tray
     }
+    if (lv.lanterns) {
+      hangLanterns(tray, game)
+      if (!reduced.matches) setTimeout(() => {
+        if (tray.isConnected && sheet.open) hangLanterns(tray, after)
+      }, 1150)
+    }
     if (lv.moons) {
       stamps(tray, reduced.matches ? after : game)
       if (!reduced.matches) setTimeout(() => {
@@ -1293,7 +1352,7 @@ const Game = (() => {
     if (!equipment) formula.append(name)
     const demo = el("div", "sample-wrap")
     const [first, nextClip] = Lessons.example(key)
-    const second = nextClip ?? (reduced.matches && B.levels[first.game.level].cream ? { game: first.after } : null)
+    const second = nextClip ?? (reduced.matches && (B.catalog[first.game.level].cream || B.catalog[first.game.level].lanterns) ? { game: first.after } : null)
     const replayDemo = () => {
       const tray = scene(first)
       demo.replaceChildren(tray)
@@ -1332,6 +1391,7 @@ const Game = (() => {
   function catalogue() {
     const list = el("div", "catalogue")
     for (const [key, [name, ids]] of Object.entries(Lessons.book)) {
+      if (key === "tangyuan" && trip?.id !== "spring" || key === "eggs" && trip?.id === "spring") continue
       const item = btn("", () => lesson(key, true), "lesson-item")
       item.dataset.example = key
       item.append(icon(ids[0]), name)
@@ -1627,7 +1687,8 @@ const Game = (() => {
       [29, "双子早餐会的月印固定在烤盘上。紫色月牙等你铺酱，红色月牙等你复烤，绿色对勾代表已经点亮。可以分几次完成。"],
       [25, "深夜特训里，主动交换做出普通三消，有 20% 机会掉落糖晶球、爆米花或横竖滚刀。爆米花点一下就炸，拖动可以交换。"],
       [30, "奶油边缘露出食材也算整格锁住。在旁边消一次就能化开。金属轨道上的食材、奶油和果酱每步顺时针移动一格。"],
-      [31, "鸡蛋不能交换，消掉下面的点心让它落入篮子。"],
+      [B.LANTERN, "春节对灯每对只亮一次。消到一端，另一端炸开十字。同时消到两端，扫过整行。工具和连消也能点灯。"],
+      [31, Art.words("鸡蛋不能交换，消掉下面的点心让它落入篮子。")],
       [33, "牛角包在倒计时内随同色消除或用设备取出。烤糊继续玩，整关最多少一星。免费工具不推进烤盘和计时。"],
       [2, "第一次点提示看消除位置，再点一次看交换方向。果酱只留到下一次有效操作。"],
       [12, "每一手都会保存到本浏览器。想轻松玩就到「选关」勾选慢慢烤。"],
@@ -2012,9 +2073,9 @@ const Game = (() => {
   function applyTheme(redraw = true) {
     const wanted = MoonThemes.choose(holidaySkin ?? ambience.choice)
     const skin = Art.available(wanted) ? wanted : MoonThemes.classic
+    Art.use(skin, trip)
     if (costume === skin) return
     costume = skin
-    Art.use(skin)
     $("#themes").replaceChildren(icon(skin.badge, 96))
     if (g && redraw) draw()
     updateMusic()
@@ -2025,7 +2086,7 @@ const Game = (() => {
     const follow = el("input"), calendar = el("label", "calendar")
     follow.type = "checkbox"
     follow.onchange = () => choose(follow.checked ? "auto" : costume.id)
-    calendar.append(follow, "跟随节日", el("small", "", "12 月自动换上圣诞装"))
+    calendar.append(follow, "跟随节日", el("small", "", "12 月圣诞 · 除夕至元宵春节装"))
     const music = el("div", "music-row")
     const slider = el("input"), output = el("output"), title = el("strong")
     slider.type = "range"

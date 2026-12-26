@@ -1,19 +1,20 @@
-# 月光消消乐 0.6.4 的存档与明信片设计
+# 月光消消乐 0.6.5 的存档与明信片设计
 
 月光旅程沿用 v7。主线顺序按原先的关卡下标 0–5、14–19、20–25 排列，6–13 是支线。地图、手账和称号只从 26 项最高星级推算。设备合并后逐关取高分即可恢复进度，练习和明信片不会写入关卡星级。地图预览、暂选的章节和箭头教学只在页面内存中。
 
 ## 独立节日旅程
 
-圣诞旅程在原有私有 `saves` 用户桶里使用单独的 `journeys/christmas-v1.json`。原有 `profile.json` 继续用 v7 的 26 项星级和数字关卡编号。旧客户端仍可读写原有进度。练习单和明信片仍使用原有订单。
+春节和圣诞旅程分别读写私有 `saves` 用户桶中的 `journeys/spring-v1.json` 和 `journeys/christmas-v1.json`。原有 `profile.json` 继续用 v7 的 26 项星级和数字关卡编号。旧客户端仍可读写原有进度。练习单和明信片仍使用原有订单。
 
-- 节日正文只有 `version`、`scope`、`stars`、`runs`。版本为 1，归属为原存档的 scope 后接 `/christmas`。访客使用 `guest/christmas`。六项星级按 `web/festivals.js` 的路线顺序记录 0 至 3，逐站取高。手账、开放站点和纪念章由星级推算。
-- 棋局编号如 `christmas/pine`，只在所属旅程内有效。并发棋局沿用向量时钟和选盘规则。各对象独立检查版本、条件写入、缺档、恢复和访客认领。访客来源按节日区分。进出旅程不消耗步数，两边各有一个续玩位置。
-- 访客本机键为 `moon-match.journey.christmas.v1.guest`。账号本机键为 `moon-match.journey.christmas.v1.` 加上 `encodeURIComponent(JSON.stringify([zone, user, appId, did, "christmas"]))`，沿用 v8 同步元数据。当前标签页用 `sessionStorage` 的 `moon-match.journey.current.v1` 记住路线，回主线时清除。
+- 节日正文只有 `version`、`scope`、`stars`、`runs`。版本为 1，归属为原存档的 scope 后接 `/spring` 或 `/christmas`。访客使用 `guest/spring` 或 `guest/christmas`。六项星级按 `web/festivals.js` 的路线顺序记录 0 至 3，逐站取高。手账、开放站点和纪念章由星级推算。
+- 棋局编号如 `spring/gate` 和 `christmas/pine`，只在所属旅程内有效。并发棋局沿用向量时钟和选盘规则。各对象独立检查版本、条件写入、缺档、恢复和访客认领。访客来源按节日区分。进出旅程不消耗步数，三条旅程各自保留续玩位置。
+- 春节棋局用 `lit` 记录已点亮灯对的左端格号，右端点亮也记左端。恢复前检查格号属于本关灯对、没有重复、数量等于 `got[34]`。汤圆沿用月亮蛋的编号 `31` 和落点规则。动画与火花路径只在当次消除中使用。
+- 访客本机键为 `moon-match.journey.<id>.v1.guest`，其中 `id` 取 `spring` 或 `christmas`。账号本机键为 `moon-match.journey.<id>.v1.` 加上 `encodeURIComponent(JSON.stringify([zone, user, appId, did, id]))`，沿用 v8 同步元数据。当前标签页用 `sessionStorage` 的 `moon-match.journey.current.v1` 记住路线，回主线时清除。
 - 账号的总静音、教学、已见提示、配方收藏和练习题仍来自原档。进入旅程临时启用对应主题，不改设备偏好。按原桶权限与配额读写，无需新增授权。
 
 ## 本机主题与音乐
 
-`moon-match.ambience.v1` 只保存主题选择 `choice`（`auto`、`classic` 或 `christmas`）和整数音乐音量 `volume`（0 到 100）。同一浏览器来源内共用。默认跟随日历、音量 40，音量 0 只关配乐。总静音继续沿用账号或访客存档里的 `sound`。切换主题、调整音乐不触发存档写入，也不进入明信片、AI 请求或 Zone 合并。棋盘和配方仍用原来的食材编号。
+`moon-match.ambience.v1` 只保存主题选择 `choice`（`auto`、`classic`、`spring` 或 `christmas`）和整数音乐音量 `volume`（0 到 100）。同一浏览器来源内共用。默认跟随日历、音量 40，音量 0 只关配乐。总静音继续沿用账号或访客存档里的 `sound`。切换主题、调整音乐不触发存档写入，也不进入明信片、AI 请求或 Zone 合并。棋盘和配方仍用原来的食材编号。
 
 ## 同一个人在哪里接着玩
 
@@ -97,7 +98,7 @@
 
 ## 明信片和收件范围
 
-0.6.4 沿用原来的明信片容器和在线临时桶。旧客户端可以接收旧关卡的题，遇到新规则时会提示版本不支持。应用的存储总配额保持 8 MiB，`postcards` 桶另外限制在其中 3 MiB 以内。
+0.6.5 沿用原来的明信片容器和在线临时桶。旧客户端可以接收旧关卡的题，遇到新规则时会提示版本不支持。应用的存储总配额保持 8 MiB，`postcards` 桶另外限制在其中 3 MiB 以内。
 
 ### 文件协议
 
@@ -141,5 +142,5 @@
 ## 验证边界
 
 - `./moon-match test` 验证合并、条件写入、重读、丢回执、隔离、旧档和异常数据。
-- `./moon-match native` 在临时目录和回环端口启动独立 nfs_server，使用临时测试密钥和 AppDoc 桶声明。测试服务只内置 Control Panel 的角色映射，写入使用临时 owner 会话，收件和第三个账号使用独立的临时应用会话。覆盖真实 SDK、存储版本头、条件写、重启回读、单题授权、跨账号隔离及撤回。结束时关闭进程，清理临时目录。
+- `./moon-match native` 在临时目录和回环端口启动独立 nfs_server，使用临时测试密钥和 AppDoc 桶声明。测试服务只内置 Control Panel 的角色映射，写入使用临时 owner 会话，收件和第三个账号使用独立的临时应用会话。覆盖真实 SDK、存储版本头、条件写、三条旅程重启回读、单题授权、跨账号隔离及撤回。结束时关闭进程，清理临时目录。
 - `./moon-match browser` 通过真实 WebSDK 和模拟桌面应用域名回调，使用模拟存档桶验收会话复用、掉线恢复和双设备同步。另用三套 Chromium 上下文把邮局请求转给上述临时 nfs_server，核对实际收发和撤回。正式 Zone 的应用会话授权、真实网关和两台物理设备仍需试装核验，步骤见 [README](README.md#试装顺序)。

@@ -14,8 +14,10 @@ for (const key of MoonThemes.artwork) {
 for (const key of ["snow", "morning", "oven", ...MoonFestivals.all.map((trip) => trip.art)]) {
   assets[key] = "data:image/webp;base64," + readFileSync("web/art/trail-" + key + ".webp").toString("base64")
 }
+const audio = Object.fromEntries(MoonThemes.all.filter((skin) => skin.music).map(({ id, music }) =>
+  [id, "data:audio/mpeg;base64," + readFileSync("web/" + music).toString("base64")]))
 const css = read("game.css")
-const boot = "window.moonArt=" + JSON.stringify(assets) +
+const boot = "window.moonAudio=" + JSON.stringify(audio) + ";window.moonArt=" + JSON.stringify(assets) +
   ';document.querySelectorAll("[data-logo]").forEach(x=>x.src=moonArt.logo);'
 const scripts = []
 const html = read("index.html")

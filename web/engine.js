@@ -45,7 +45,7 @@ const Bakery = (() => {
   const kind = (id) => effectsByPrize[id] ?? id
   const power = (x) => Number.isInteger(x) && [6, 7, 8, 9, 11].includes(kind(x))
   const ROPE = 4, ICE = 5, TIN = 6, DOUGH = 7, MOON = 29
-  const CREAM = 8, CLOUD = 30, EGG = 31, BASKET = 32, CROISSANT = 33
+  const CREAM = 8, CLOUD = 30, EGG = 31, BASKET = 32, CROISSANT = 33, LANTERN = 34
   const coating = (layer) => layer === CREAM ? CLOUD : layer <= 3 ? layer === 1 ? 19 : 20 : 17 + layer
   const names = [
     "草莓",
@@ -63,7 +63,7 @@ const Bakery = (() => {
   ]
   names[19] = "糖丝"
   names[20] = "面粉霜"
-  names.push("烘焙麻绳", "糖霜薄冰", "曲奇盒", "生面团", "月光糖晶球", "爆米花炸弹", "横披萨滚刀", "竖披萨滚刀", "月印", "云朵奶油", "月亮蛋", "收蛋篮", "牛角包")
+  names.push("烘焙麻绳", "糖霜薄冰", "曲奇盒", "生面团", "月光糖晶球", "爆米花炸弹", "横披萨滚刀", "竖披萨滚刀", "月印", "云朵奶油", "月亮蛋", "收蛋篮", "牛角包", "对灯")
   const story = [
     {
       name: "初雪开炉",
@@ -321,7 +321,8 @@ const Bakery = (() => {
       if (level.sugar) level.goals[19] = level.sugar.length
       if (level.flour) level.goals[20] = level.flour.length
     }
-    level.counters = level.cream ? CROISSANT + 1 : level.moons ? MOON + 1 : level.midnight ? 25 : level.cover ? 21 : 12
+    if (level.lanterns) level.goals[LANTERN] = level.lanterns.length
+    level.counters = level.lanterns ? LANTERN + 1 : level.cream ? CROISSANT + 1 : level.moons ? MOON + 1 : level.midnight ? 25 : level.cover ? 21 : 12
     level.live = cells.map((i) =>
       level.mask ? level.mask[row(i)][col(i)] === "#" : Math.abs(col(i) - (n - 1) / 2) * 2 < level.widths[row(i)]
     )
@@ -439,7 +440,7 @@ const Bakery = (() => {
       fold: 1,
       status: "playing",
     }
-    if (levels[level].moons) g.lit = []
+    if (levels[level].moons || levels[level].lanterns) g.lit = []
     if (levels[level].cover) g.cover = levels[level].cover.slice()
     if (level === 0 && seed === levels[0].seed) {
       g.tiles = "1354253204043445141131201055502012134014125013134".split("").map(Number)
@@ -586,6 +587,29 @@ const Bakery = (() => {
       }
     }
   }
+  function lightLanterns(g, hit, visited, beams) {
+    const { cells, adjacent, row } = board(g)
+    const { lanterns, live } = levels[g.level]
+    const relays = []
+    const struck = (i) => hit.has(i) && g.tiles[i] !== EGG
+    while (true) {
+      const wave = lanterns.filter(([left, right]) => !g.lit.includes(left) && (struck(left) || struck(right)))
+        .map(([left, right]) => {
+          g.lit.push(left)
+          return struck(left) ? { from: left, to: right, both: struck(right) } : { from: right, to: left, both: false }
+        })
+      if (!wave.length) break
+      relays.push(...wave)
+      for (const { to, both } of wave) {
+        for (const i of cells) {
+          if (live[i] && (both ? row(i) === row(to) : i === to || adjacent(i, to))) hit.add(i)
+        }
+      }
+      blast(g, hit, -1, -1, visited, beams)
+    }
+    g.got[LANTERN] = g.lit.length
+    return relays
+  }
   function shock(g, hit) {
     const { cells, n, adjacent } = board(g)
     const cracks = []
@@ -702,6 +726,7 @@ const Bakery = (() => {
           g.jam = [...new Set(g.jam.concat(copy.filter((i) => lv.live[i] && !g.cover?.[i])))]
         }
       }
+      const relays = lv.lanterns && lightLanterns(g, hit, visited, beams)
       if (lv.lanes) for (const i of hit) if (t[i] === EGG) hit.delete(i)
       const cracks = shock(g, hit)
       for (const i of hit) {
@@ -725,6 +750,7 @@ const Bakery = (() => {
       }
       frames.push({
         ...(lv.cream && { caught, ovenBefore, ovenAfter: g.oven?.at, jam: g.jam.slice() }),
+        ...(relays && { relays, lit: g.lit.slice() }),
         cracks,
         beams,
         stamps,
@@ -782,12 +808,12 @@ const Bakery = (() => {
       const result = play(g, { a, b })
       if (!result) continue
       const frame = result.frames[0]
-      if (levels[g.level].cream) {
+      if (levels[g.level].cream || levels[g.level].lanterns) {
         const next = result.g, lv = levels[g.level]
         let score = 0
         for (const [id, goal] of Object.entries(lv.goals)) {
           const diff = Math.min(goal, next.got[id]) - Math.min(goal, g.got[id])
-          score += diff * (+id === EGG ? 400 : +id === CLOUD ? 45 : +id === 10 ? 50 : 6)
+          score += diff * (+id === EGG ? 400 : +id === LANTERN ? 165 : +id >= 19 ? 45 : +id === 10 ? 50 : 6)
         }
         if (lv.lanes) {
           const depth = (game) => game.tiles.reduce((sum, v, i) => sum + (v === EGG ? board(g).row(i) : 0), 0)
@@ -798,6 +824,7 @@ const Bakery = (() => {
         if (score > priority) {
           priority = score
           fallback = { a, b, area: frame.hit.slice(0, 6), rebake: !!frame.count, cracks: frame.cracks.length,
+            ...(lv.lanterns && { relays: result.frames.flatMap((f) => f.relays) }),
             eggs: next.got[EGG] - g.got[EGG], rescue: next.got[CROISSANT] > g.got[CROISSANT] }
         }
         continue
@@ -836,7 +863,7 @@ const Bakery = (() => {
     return g.oven?.burnt ? Math.max(1, earned - 1) : earned
   }
   return {
-    ...layouts[7], board, layouts, CREAM, CLOUD, EGG, BASKET, CROISSANT,
+    ...layouts[7], board, layouts, CREAM, CLOUD, EGG, BASKET, CROISSANT, LANTERN,
     names,
     ROPE, ICE, TIN, DOUGH, MOON, pending, coating, remaining, complete, kind, prizes,
     food,
